@@ -9,6 +9,8 @@ Bezogen über den Deutschland-Auszug von Geofabrik (https://download.geofabrik.d
 
 Zusätzliche Preisdaten der Städte:
 
+- Baden-Württemberg: MobiData BW (NVBW – Nahverkehrsgesellschaft Baden-Württemberg mbH), ParkAPI https://api.mobidata-bw.de/park-api/. Lizenzen je Datenquelle (meist Datenlizenz Deutschland – Namensnennung – 2.0 oder CC BY 4.0), Liste: https://api.mobidata-bw.de/park-api/api/public/v3/sources
+
 - Hamburg, Parkhäuser: Freie und Hansestadt Hamburg, Behörde für Verkehr und Mobilitätswende (BVM), Datenlizenz Deutschland – Namensnennung – 2.0 (dl-de/by-2.0), https://geodienste.hamburg.de/wfs_parkhaeuser
 - Berlin, Parkraumbewirtschaftung (Parkzonen): Land Berlin, Datenlizenz Deutschland – Zero – 2.0 (dl-de/zero-2.0), https://gdi.berlin.de/services/wfs/parkraumbewirtschaftung
 

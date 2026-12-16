@@ -187,7 +187,7 @@ def convert(x, uid):
     fdesc = (x.get("fee_description") or "").strip()
     text = desc + " | " + fdesc
     low = text.lower()
-    rec = {"a": round(float(x["lat"]), 5), "o": round(float(x["lon"]), 5), "n": str(x.get("name") or "Parkplatz").strip()[:60],
+    rec = {"a": round(float(x["lat"]), 5), "o": round(float(x["lon"]), 5), "n": re.sub(r",\s*\d{5}\b.*$", "", str(x.get("name") or "Parkplatz")).strip()[:60],
            "k": KIND.get(x.get("type"), "surface"), "ty": x.get("type") or "", "mb": LABEL.get(uid, uid), "i": x.get("id")}
     if x.get("capacity"):
         rec["cap"] = int(x["capacity"])

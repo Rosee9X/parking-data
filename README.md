@@ -13,6 +13,12 @@ Kostenlose Datenquelle für das iPhone-Widget „Smart Parking Radar“.
 
 Zusätzlich übernimmt das Skript offene Preisdaten der Städte: **Hamburg** (Parkhäuser mit Stunden-, Tages- und Nachtpreisen) und **Berlin** (Parkzonen mit Stundenpreis, Gebührenzeiten und Höchstparkdauer für den Straßenrand). Straßenrand-Parken aus OSM (`parking:left/right/both:*`) ist ebenfalls drin.
 
+**Baden-Württemberg:** Jeden Morgen lädt das Skript alle Pkw-Parkobjekte von MobiData BW (ParkAPI, rund 27.000 Einträge von über 40 Städten, Gemeinden und Betreibern, darunter kleine Orte wie Keltern, Ladenburg, Sachsenheim, Kehl, Radolfzell sowie P+R-Plätze an Haltestellen im ganzen Land). `scripts/mobidata.py` übersetzt die Texte der Gemeinden (Gebührenzeiten, Höchstparkdauer, Parkscheibe, Bewohnerzeiten, Tarife) in das Format der OSM-Daten. Was nicht sicher erkannt wird, bleibt „Preis unbekannt“.
+
+Für Straßenabschnitte mit Gebühr, aber ohne Preis in den Daten gilt der Tarif der Stadtsatzung (als Schätzung markiert): Friedrichshafen (Parkgebührensatzung ab 01.05.2025: gelbe Zone 4,0 ct/min, max. 17 €/Tag; rote Zone 2,2 ct/min, max. 60 min; Campus 1 €/h), Heidelberg (mindestens 3 €/h in bewirtschafteten Zonen), Esslingen (3 €/h Altstadt).
+
+**Kleine Orte:** Parkplätze ganz ohne Gebührenangabe in OSM liegen in eigenen Kacheln (`u/`). Das Widget lädt sie nur, wenn in der Nähe kaum etwas bekannt ist, und zeigt sie mit „Preis ?“.
+
 Keine KI, keine bezahlten Dienste, keine Schlüssel.
 
 ## Tarife selbst ergänzen
