@@ -1,9 +1,10 @@
 name: Parkplatz-Kacheln bauen
 
-# Einmal pro Woche, von Hand ueber "Run workflow", und wenn sich Skript oder Workflow aendern
+# Jeden Morgen (04:17 UTC = 05:17 Uhr Winterzeit / 06:17 Uhr Sommerzeit), von Hand ueber "Run workflow",
+# und wenn sich Skript oder Workflow aendern. Geofabrik erneuert den Deutschland-Auszug jede Nacht.
 on:
   schedule:
-    - cron: "23 3 * * 1"
+    - cron: "17 4 * * *"
   workflow_dispatch:
   push:
     branches: [main]

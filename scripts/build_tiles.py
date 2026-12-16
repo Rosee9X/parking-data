@@ -21,7 +21,7 @@ MAX_BYTES = 450_000  # unter der 512-KB-Grenze des Widgets
 BAD_ACCESS = {"private", "no", "customers", "delivery", "permit", "residents", "employees", "staff",
               "students", "members", "agricultural", "forestry", "military", "emergency"}
 BAD_PARKING = {"garage_boxes", "carports", "garages"}
-KEEP = {"name": "n", "parking": "k", "fee": "f", "fee:conditional": "fc", "charge": "c",
+KEEP = {"name": "n", "parking": "k", "fee": "f", "fee:conditional": "fc", "charge": "c", "charge:conditional": "cc",
         "opening_hours": "h", "maxstay": "m", "parking:disc": "d", "addr:street": "s"}
 
 
@@ -61,8 +61,9 @@ def main(src, out):
             s["fee_yes"] += fee == "yes"
             s["fee_no"] += fee == "no"
             s["charge"] += charge is not None
+            s["charge_conditional"] += "charge:conditional" in p
             s["fee_conditional"] += "fee:conditional" in p
-            if fee is None and charge is None:
+            if fee is None and charge is None and "charge:conditional" not in p:
                 continue
             pts = list(points(feat.get("geometry") or {}))
             if not pts:
