@@ -242,7 +242,8 @@ def convert(x, uid):
 
     fee = x.get("has_fee")
     if uid in SURVEY and fee is False:
-        fee = False if not desc or re.search(r"Parken_auf_dem_Seitenstreifen|^Parkschild", desc) else None
+        fee = False if re.search(r"Parken_auf_dem_Seitenstreifen|^Parkschild", desc) or (uid == "esslingen" and not desc) else None
+        # Heidelberg ohne Beschreibung: liegt auch mitten in der bezahlten Altstadt (Hauptstrasse) -> unbekannt
         if uid == "esslingen" and (x.get("type") != "ON_STREET" or x.get("_nearfee")):
             fee = None  # Esslingen: "false" = Feld leer; Parkhaeuser und Strassen neben Parkschein-Abschnitten bleiben unbekannt
     rec_fee = None if fee is None else ("yes" if fee else "no")

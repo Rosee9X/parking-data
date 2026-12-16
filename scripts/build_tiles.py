@@ -29,6 +29,7 @@ GARAGE = {"multi-storey", "underground", "rooftop"}
 SHAKY_NAME = re.compile(r"kunden|nur f(ü|ue)r|mitarbeiter|personal|besucher|schule|friedhof|klinik|hotel|praxis|"
                         r"rewe|lidl|aldi|edeka|kaufland|netto|penny|norma|real\b|globus|ikea|obi\b|bauhaus|hornbach|"
                         r"toom|dm\b|rossmann|mcdonald|burger king", re.I)
+NOT_CAR_NAME = re.compile(r"^bus\b|busparkplatz|reisebus|\bbusse\b|behinderten|rollstuhl|wohnmobil|lkw|e-auto|elektro|ladestation", re.I)
 PR_NAME = re.compile(r"\bP\s*\+\s*R\b|park\s*(&|and|\+)\s*ride", re.I)
 KEEP = {"name": "n", "parking": "k", "fee": "f", "fee:conditional": "fc", "charge": "c", "charge:conditional": "cc",
         "opening_hours": "h", "maxstay": "m", "maxstay:conditional": "mc", "addr:street": "s"}
@@ -68,6 +69,9 @@ def blocked(p, pre=""):
         return True
     if not pre and p.get("hgv") in ("designated", "only") and p.get("motorcar") == "no":
         return True
+    if not pre and (p.get("bus") in ("designated", "only") or p.get("coach") in ("designated", "only") or p.get("access:disabled") == "designated"
+                    or NOT_CAR_NAME.search(p.get("name", ""))):
+        return True  # Bus-, Reisebus- und Behindertenparkplaetze
     return False
 
 
