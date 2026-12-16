@@ -7,4 +7,9 @@ https://opendatacommons.org/licenses/odbl/1-0/ und https://www.openstreetmap.org
 
 Bezogen über den Deutschland-Auszug von Geofabrik (https://download.geofabrik.de/).
 
+Zusätzliche Preisdaten der Städte:
+
+- Hamburg, Parkhäuser: Freie und Hansestadt Hamburg, Behörde für Verkehr und Mobilitätswende (BVM), Datenlizenz Deutschland – Namensnennung – 2.0 (dl-de/by-2.0), https://geodienste.hamburg.de/wfs_parkhaeuser
+- Berlin, Parkraumbewirtschaftung (Parkzonen): Land Berlin, Datenlizenz Deutschland – Zero – 2.0 (dl-de/zero-2.0), https://gdi.berlin.de/services/wfs/parkraumbewirtschaftung
+
 Die Datei `tarife.json` enthält von Hand eingetragene Tarife mit Quelle und Datum, ohne Gewähr.

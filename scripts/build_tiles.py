@@ -189,6 +189,118 @@ def street(path, tiles, s):
             s["kept_street_sides"] += 1
 
 
+# ---------- Offene Preisquellen der Staedte (Fehler werden nur gemeldet, der Lauf geht weiter) ----------
+import urllib.request
+
+HH_URL = ("https://geodienste.hamburg.de/wfs_parkhaeuser?service=WFS&version=1.1.0&request=GetFeature"
+          "&typeName=de.hh.up:parkhaeuser&outputFormat=application/geo%2Bjson&srsName=EPSG:4326")
+BE_URL = ("https://gdi.berlin.de/services/wfs/parkraumbewirtschaftung?service=WFS&version=2.0.0&request=GetFeature"
+          "&typeNames=parkraumbewirtschaftung:parkzonen&outputFormat=application/json&srsName=EPSG:4326")
+STREET = {"lane", "street_side", "on_kerb", "half_on_kerb"}
+
+
+def fetch_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "parking-data (github.com/Rosee9X/parking-data)"})
+    with urllib.request.urlopen(req, timeout=90) as r:
+        return json.load(r)
+
+
+def lonlat(c):
+    """WFS liefert EPSG:4326 je nach Version als lat,lon: in Deutschland ist lat > 40, lon < 20."""
+    return (c[1], c[0]) if c[0] > 40 else (c[0], c[1])
+
+
+def euro(s):
+    return float(s.replace(".", "").replace(",", ".")) if "," in s else float(s)
+
+
+def near_dist(a, b, c, d):
+    return math.hypot((c - a) * 111320, (d - b) * 111320 * math.cos(math.radians(a)))
+
+
+def hamburg(tiles, s):
+    """Parkhaeuser Hamburg (FHH, BVM, dl-de/by-2.0): Freitext 'preise' -> charge / charge:conditional."""
+    data = fetch_json(HH_URL)
+    for f in data.get("features", []):
+        p, g = f.get("properties") or {}, f.get("geometry") or {}
+        pts = list(points(g))
+        if not pts:
+            continue
+        lon, lat = lonlat(pts[0])
+        txt = str(p.get("preise") or "")
+        hour = re.search(r"(?:pro|je)\s*(?:angefangene\s*)?Stunde\s*:?\s*(\d+(?:,\d{1,2})?)\s*€", txt, re.I)
+        day = re.search(r"(?:Tagesmaximum|Tageshöchstsatz|Tageshoechstsatz|max\.?\s*pro\s*Tag)\s*:?\s*(\d+(?:,\d{1,2})?)\s*€", txt, re.I)
+        night = re.search(r"Nacht\w*\s*\((\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})[^)]*\)\s*:?\s*(?:pro|je)\s*Stunde\s*:?\s*(\d+(?:,\d{1,2})?)\s*€", txt, re.I)
+        if not hour and not day:
+            continue
+        charge = "; ".join(x for x in (f"{euro(hour.group(1)):.2f} EUR/hour" if hour else "", f"{euro(day.group(1)):.2f} EUR/day" if day else "") if x)
+        rec = {"a": round(lat, 5), "o": round(lon, 5), "n": str(p.get("name") or p.get("bezeichnung") or "Parkhaus")[:60], "k": "multi-storey", "f": "yes", "c": charge}
+        if night and hour:
+            rec["cc"] = f"{euro(night.group(5)):.2f} EUR/hour @ ({int(night.group(1)):02d}:{night.group(2)}-{int(night.group(3)):02d}:{night.group(4)})"
+        key, hit = tile_key(lat, lon), None
+        for r in tiles[key]:  # vorhandenen OSM-Eintrag ergaenzen statt doppeln
+            if r.get("k") not in STREET and "c" not in r and near_dist(lat, lon, r["a"], r["o"]) < 60:
+                hit = r
+                break
+        if hit:
+            hit.update({k: v for k, v in rec.items() if k not in ("a", "o", "n") or k not in hit})
+        else:
+            tiles[key].append(rec)
+        s["hamburg_garages"] += 1
+
+
+def in_ring(x, y, ring):
+    inside, j = False, len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi = ring[i]
+        xj, yj = ring[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi + 1e-15) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def berlin(tiles, s):
+    """Parkzonen Berlin (dl-de/zero-2.0): Gebuehr je Stunde und Zeiten auf OSM-Strassenrand in der Zone uebertragen."""
+    data = fetch_json(BE_URL)
+    zones = []
+    for f in data.get("features", []):
+        p, g = f.get("properties") or {}, f.get("geometry") or {}
+        fee = re.search(r"(\d+(?:,\d{1,2})?)", str(p.get("gebuehr") or ""))
+        times = str(p.get("zeiten") or "").replace("Uhr", "").strip(" ,;")
+        if not fee or not re.search(r"\d", times):
+            continue
+        polys = g.get("coordinates") or []
+        polys = [polys] if g.get("type") == "Polygon" else polys
+        rings = [[lonlat(c) for c in poly[0]] for poly in polys if poly]
+        if not rings:
+            continue
+        box = (min(c[1] for r in rings for c in r), min(c[0] for r in rings for c in r), max(c[1] for r in rings for c in r), max(c[0] for r in rings for c in r))
+        stay = re.search(r"(\d+)\s*(?:Std|Stunden?|h)\b", str(p.get("bemerkung") or ""), re.I)
+        zones.append((box, rings, f"{euro(fee.group(1)):.2f} EUR/hour", times, f"{stay.group(1)} hours" if stay else None))
+    for key in [k for k in tiles if 1044 <= int(k.split("_")[0]) <= 1055 and 260 <= int(k.split("_")[1]) <= 277]:
+        for r in tiles[key]:
+            if r.get("k") not in STREET or "c" in r:
+                continue
+            for box, rings, charge, times, stay in zones:
+                if box[0] <= r["a"] <= box[2] and box[1] <= r["o"] <= box[3] and any(in_ring(r["o"], r["a"], ring) for ring in rings):
+                    r["c"], r["f"], r["fc"] = charge, "no", f"yes @ ({times})"
+                    if stay and "m" not in r:
+                        r["mc"] = f"{stay} @ ({times})"
+                    s["berlin_zone_sides"] += 1
+                    break
+    s["berlin_zones"] = len(zones)
+
+
+def extras(tiles, s):
+    for name, fn in (("hamburg", hamburg), ("berlin", berlin)):
+        try:
+            fn(tiles, s)
+        except Exception as e:  # Quelle nicht erreichbar oder Format geaendert: OSM-Daten gelten weiter
+            s[name + "_error"] = str(e)[:200]
+            print(f"WARN {name}: {e}", file=sys.stderr)
+
+
 def write(out, tiles, s):
     os.makedirs(os.path.join(out, "tiles"), exist_ok=True)
     big = 0
@@ -230,6 +342,8 @@ def main(argv):
     lots(argv[1], tiles, s)
     if len(argv) > 3 and os.path.exists(argv[3]):
         street(argv[3], tiles, s)
+    if os.environ.get("NO_EXTRAS") != "1":
+        extras(tiles, s)
     write(argv[2], tiles, s)
 
 

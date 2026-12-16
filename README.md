@@ -11,6 +11,8 @@ Kostenlose Datenquelle für das iPhone-Widget „Smart Parking Radar“.
   `https://raw.githubusercontent.com/Rosee9X/parking-data/data/tiles/969_184.json`.
 - `data/stats.json` zeigt nach jedem Lauf, wie viele Parkplätze in Deutschland eine Gebühr bzw. einen Tarif eingetragen haben.
 
+Zusätzlich übernimmt das Skript offene Preisdaten der Städte: **Hamburg** (Parkhäuser mit Stunden-, Tages- und Nachtpreisen) und **Berlin** (Parkzonen mit Stundenpreis, Gebührenzeiten und Höchstparkdauer für den Straßenrand). Straßenrand-Parken aus OSM (`parking:left/right/both:*`) ist ebenfalls drin.
+
 Keine KI, keine bezahlten Dienste, keine Schlüssel.
 
 ## Tarife selbst ergänzen
