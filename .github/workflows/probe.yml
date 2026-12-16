@@ -1,0 +1,23 @@
+name: probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/probe.yml"]
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir p && cd p
+          curl -sSL -m 60 "https://offenedaten-koeln.de/dataset/parkscheinautomaten-koeln" -o koeln.html || true
+          grep -o 'https://[^"]*parkscheinautomat[^"]*\.csv' koeln.html | sort -u > koeln_urls.txt || true
+          u=$(tail -1 koeln_urls.txt); [ -n "$u" ] && curl -sSL -m 60 "$u" -o koeln.csv || true
+          curl -sSL -m 60 "https://www.bielefeld01.de/md/WFS/parkplaetze/01?SERVICE=WFS&VERSION=1.1.0&REQUEST=GetFeature&TYPENAME=parkplaetze_p&SRSNAME=EPSG:4326&OUTPUTFORMAT=text/csv" -o bielefeld.csv || true
+          curl -sSL -m 60 "https://mobil.trk.de/geoserver/TBA/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=TBA:parkscheinautomaten_flaechen&outputFormat=application/json" -o karlsruhe.json || true
+          ls -la; head -c 300 koeln.csv; echo; head -c 300 bielefeld.csv
+          git init -q -b probe && git add -A
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm probe
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" probe
