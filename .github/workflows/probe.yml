@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths: [".github/workflows/probe.yml"]
+permissions:
+  contents: write
 jobs:
   probe:
     runs-on: ubuntu-latest
@@ -15,9 +17,7 @@ jobs:
           curl -sS --retry 2 -m 300 "$B/parking-spots?purpose=CAR" -o spots.json; ls -la spots.json
           curl -sS -m 60 "$B/sources" -o sources.json
           gzip -k sites.json spots.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mobidata
-          path: |
-            p/*.gz
-            p/sources.json
+      - run: |
+          cd p && git init -q -b probe && git add *.gz sources.json
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm probe
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" probe
