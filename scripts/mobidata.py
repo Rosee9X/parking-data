@@ -129,8 +129,56 @@ def iso_min(d):
     return int(m.group(1) or 0) * 1440 + int(m.group(2) or 0) * 60 + int(m.group(3) or 0)
 
 
+def _days(expr):
+    out = []
+    for part in expr.split(","):
+        if "-" in part:
+            i, j = ORDER.index(part[:2]), ORDER.index(part[3:5])
+            out += ORDER[i:j + 1] if i <= j else ORDER[i:] + ORDER[:j + 1]
+        else:
+            out.append(part)
+    return out
+
+
 def off_during(spec):
-    return "24/7; " + "; ".join(r + " off" for r in spec.split("; "))
+    """Zeiten, in denen man NICHT parken darf -> opening_hours der erlaubten Zeiten (ausdruecklich, ohne 'off'-Regeln)"""
+    try:
+        busy = {d: [False] * 1440 for d in ORDER}
+        for rule in spec.split("; "):
+            dexpr, spans = rule.split(" ", 1)
+            for d in _days(dexpr):
+                for sp in spans.split(","):
+                    a, b = sp.split("-")
+                    s0 = int(a[:2]) * 60 + int(a[3:5])
+                    e0 = int(b[:2]) * 60 + int(b[3:5])
+                    rng = list(range(s0, e0)) if e0 > s0 else list(range(s0, 1440)) + [1440 + x for x in range(0, e0)]
+                    for m in rng:
+                        dd = d if m < 1440 else ORDER[(ORDER.index(d) + 1) % 7]
+                        busy[dd][m % 1440] = True
+    except (ValueError, IndexError):
+        return None
+    per = {}
+    for d in ORDER:
+        spans, start = [], None
+        for m in range(1441):
+            free = m < 1440 and not busy[d][m]
+            if free and start is None:
+                start = m
+            if not free and start is not None:
+                spans.append(f"{start // 60:02d}:{start % 60:02d}-{m // 60:02d}:{m % 60:02d}")
+                start = None
+        per[d] = ",".join(spans) or "off"
+    rules, i = [], 0
+    while i < 7:
+        j = i
+        while j + 1 < 7 and per[ORDER[j + 1]] == per[ORDER[i]]:
+            j += 1
+        dexpr = ORDER[i] if i == j else ORDER[i] + ("-" if j > i + 1 else ",") + ORDER[j]
+        rules.append(dexpr + " " + per[ORDER[i]])
+        i = j + 1
+    if all(per[d] == "off" for d in ORDER):
+        return None
+    return "; ".join(rules)
 
 
 def convert(x, uid):
@@ -153,8 +201,10 @@ def convert(x, uid):
             return None
         if t == "RESIDENT":
             if r.get("hours"):
-                h = de_hours(r["hours"]) or r["hours"]
-                rec["h"] = off_during(h)
+                h = off_during(de_hours(r["hours"]) or "")
+                if not h:
+                    return None
+                rec["h"] = h
             elif not re.search(r"geb\S*hr|parkschein|parkscheibe|parkuhr", low):
                 return None  # nur Bewohner
         if t is None and r.get("max_stay"):
@@ -200,6 +250,8 @@ def convert(x, uid):
             if not spec:
                 return None
             rec["h"] = off_during(spec)
+            if not rec["h"]:
+                return None
             rec_fee = "no"
         if "Parkuhr" in desc:
             tm = re.search(r"Parkuhr:\s*((?:" + DAYRX + r"[, ]*)+\s*\d+-\d+)", desc)
@@ -232,10 +284,10 @@ def convert(x, uid):
             if disc and de_hours(disc) and mins:
                 rec["mc"] = f"{mins} minutes @ ({de_hours(disc)})"
         ban = parts.get("Parkverbot")
-        if ban and de_hours(ban):
+        if ban and de_hours(ban) and off_during(de_hours(ban)):
             rec["h"] = off_during(de_hours(ban))
         res = parts.get("Bewohnerparken")
-        if res and de_hours(res):
+        if res and de_hours(res) and off_during(de_hours(res)):
             rec["h"] = off_during(de_hours(res))
         if desc == "Gebührenfreies Parken":
             rec_fee = "no"
