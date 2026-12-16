@@ -1,0 +1,23 @@
+name: probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/probe.yml"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir p && cd p
+          B=https://api.mobidata-bw.de/park-api/api/public/v3
+          curl -sS --retry 2 -m 300 "$B/parking-sites?purpose=CAR" -o sites.json; ls -la sites.json
+          curl -sS --retry 2 -m 300 "$B/parking-spots?purpose=CAR" -o spots.json; ls -la spots.json
+          curl -sS -m 60 "$B/sources" -o sources.json
+          gzip -k sites.json spots.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobidata
+          path: |
+            p/*.gz
+            p/sources.json
