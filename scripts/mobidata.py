@@ -15,6 +15,7 @@ import re
 from collections import defaultdict
 
 SKIP_SOURCES = {"toll_collect", "opendata_swiss", "freiburg_scanner"}  # Lkw-Parkplaetze; Schweiz (Preise in CHF); Freiburg-Scan ohne jede Regel
+GROUP_ONLY = {"DISABLED", "TAXI", "BUS", "TRUCK", "DELIVERY", "CARAVAN", "CARGOBIKE", "CHARGING", "CARSHARING"}
 NOT_FOR_ALL = {"DISABLED", "TAXI", "BUS", "TRUCK", "DELIVERY", "CARAVAN", "CARGOBIKE", "CHARGING", "CARSHARING", "WOMEN", "FAMILY"}
 # Quellen, deren has_fee=false nur "Feld leer" heisst (Parkraumerhebung): dort gilt es nur, wenn sonst nichts dagegen spricht
 SURVEY = {"heidelberg_easypark", "esslingen"}
@@ -34,6 +35,7 @@ CITY = {
     "esslingen": lambda ms: ("3.00 EUR/hour", "≈"),
 }
 
+HD_SEG = re.compile(r"([\w\-]+):((?:\s*(?:Mo|Di|Mi|Do|Fr|Sa|So)(?:\s*[,-]\s*(?:Mo|Di|Mi|Do|Fr|Sa|So))*\s+\d+-\d+(?:\s+\d+-\d+)*)+)")
 DAY = {"mo": "Mo", "di": "Tu", "mi": "We", "do": "Th", "fr": "Fr", "sa": "Sa", "so": "Su"}
 ORDER = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
 DAYRX = r"(?:Mo|Di|Mi|Do|Fr|Sa|So)"
@@ -194,11 +196,8 @@ def convert(x, uid):
     cap = x.get("capacity") or 0
     for r in x.get("restrictions") or []:
         t = r.get("type")
-        whole = r.get("capacity") is None or (cap and r.get("capacity") >= cap)
-        if t in NOT_FOR_ALL and whole and r.get("capacity") is not None and cap:
+        if t in GROUP_ONLY and not r.get("hours") and (r.get("capacity") is None or not cap or r["capacity"] >= cap):
             return None  # ganze Anlage nur fuer eine Gruppe
-        if t in ("TAXI", "BUS", "TRUCK", "DELIVERY", "CARAVAN") and r.get("capacity") is None:
-            return None
         if t == "RESIDENT":
             if r.get("hours"):
                 h = off_during(de_hours(r["hours"]) or "")
@@ -216,22 +215,27 @@ def convert(x, uid):
                     rec["m"] = f"{m} minutes"
         if t == "CUSTOMER":
             rec["q"] = 1
-    if x.get("max_stay") and x["max_stay"] < 7 * 86400 and "m" not in rec:
-        rec["m"] = f"{int(x['max_stay'] // 60)} minutes"
+    secs = (x.get("max_stay") or 0) * (60 if uid == "radolfzell" else 1)  # Radolfzell liefert Minuten statt Sekunden
+    if secs >= 600 and secs < 7 * 86400 and "m" not in rec:
+        rec["m"] = f"{int(secs // 60)} minutes"
     if x.get("opening_hours") and x["opening_hours"] != "24/7":
         rec["h"] = x["opening_hours"]
     pr = x.get("park_and_ride_type") or []
     if "TRAIN" in pr or "YES" in pr:
         rec["pr"] = 1
 
-    # Gruppen, Ladeplaetze, Behinderte, privat: raus
-    if re.search(r"elektro|e-fahrzeug|ladevorgang|e-parkplatz|elektrisches_fahrzeug|behinderten|carsharing|\bprivat\b|nur_bewohner|"
-                 r"nur anlieger|^bewohnerparken$|anwohnerparken|ladezone", low.replace(" | ", "|").strip("| ")):
-        if not re.search(r"geb\S*hr|parkschein|parkscheibe|parkuhr|für die öffentlichkeit verfügbar", low):
+    # Gruppen, Ladeplaetze, Behinderte, privat: raus. Nur bei Strassenabschnitten und kleinen Flaechen: bei Parkhaeusern
+    # stehen solche Woerter in der Ausstattungsliste ("Behindertenparkplaetze, E-Ladestationen"), dort gelten die restrictions
+    if uid != "heidelberg_easypark" and (x.get("type") == "ON_STREET" or cap <= 2) and re.search(
+            r"elektro|e-fahrzeug|ladevorgang|e-parkplatz|behinderten|car-?sharing|taxi|\bprivat|nur_bewohner|nur besitzer|"
+            r"nu?i?r anlieger|^bewohnerparken$|anwohnerparken|ladezone|tennisclub", low.replace(" | ", "|").strip("| ")):
+        if "öffentlichkeit verfügbar" not in low:
             return None
+    if re.search(r"(?i)geschlossen|bahnticket|\bCHF\b", text):
+        return None
     if x.get("has_realtime_data"):
         rec["rt"] = 1
-    if re.search(r"(?i)nur (für )?(kunden|besucher|fahrgäste)|kundenpark|friedhof|rathaus reserviert|parkdauer nur für kunden", desc + " " + rec["n"]):
+    if re.search(r"(?i)nur (für )?(kunden|besucher|fahrgäste)|kundenpark|friedhof|rathaus reserviert|parkdauer nur für kunden", text + " " + rec["n"]):
         rec["q"] = 1
     if re.search(r"(?i)frei für parkausweis", text) and x.get("has_fee") is not True:
         rec["q"] = 2  # Bewohnerzone: ob Fremde dort stehen duerfen, ist unklar
@@ -239,35 +243,46 @@ def convert(x, uid):
     fee = x.get("has_fee")
     if uid in SURVEY and fee is False:
         fee = False if not desc or re.search(r"Parken_auf_dem_Seitenstreifen|^Parkschild", desc) else None
+        if uid == "esslingen" and (x.get("type") != "ON_STREET" or x.get("_nearfee")):
+            fee = None  # Esslingen: "false" = Feld leer; Parkhaeuser und Strassen neben Parkschein-Abschnitten bleiben unbekannt
     rec_fee = None if fee is None else ("yes" if fee else "no")
 
     if uid == "heidelberg_easypark":
-        if re.search(r"Halteverbot|Parkverbotsschild", desc) and not re.search(r"Parkuhr|Parkschild", desc):
-            tm = re.search(r"Parkverbot:\s*([^,-]+?\d+-\d+)", desc)
-            if not tm:
-                return None
-            spec = de_hours(tm.group(1))
-            if not spec:
-                return None
-            rec["h"] = off_during(spec)
-            if not rec["h"]:
-                return None
-            rec_fee = "no"
-        if "Parkuhr" in desc:
-            tm = re.search(r"Parkuhr:\s*((?:" + DAYRX + r"[, ]*)+\s*\d+-\d+)", desc)
-            spec = de_hours(tm.group(1)) if tm else None
-            mx = re.search(r"Parkuhr:\s*(\d+)\s*min", desc)
-            if spec:
-                rec_fee, rec["fc"] = "no", f"yes @ ({spec})"
-                if mx:
-                    rec["mc"] = f"{mx.group(1)} minutes @ ({spec})"
+        parts = desc.split(" - ")
+        tags = set(t.strip() for t in parts[0].split(",")) if desc else set()
+        if tags & {"Behindertenparkplatz", "elektrisches_Fahrzeug", "privat", "Car-Sharing", "Taxistand"}:
+            return None
+        seg = {}
+        for part in parts[1:]:
+            for m in HD_SEG.finditer(part):
+                spec = de_hours(m.group(2))
+                if spec:
+                    seg.setdefault(m.group(1), []).append(spec)
+        lim = re.search(r"Parkuhr:\s*(\d+)\s*min", desc)
+        meter = "; ".join(seg.get("Parkuhr", []))
+        if "Parkuhr" in tags:
+            if meter:
+                rec_fee, rec["fc"] = "no", f"yes @ ({meter})"
+                if lim:
+                    rec["mc"] = f"{lim.group(1)} minutes @ ({meter})"
             else:
                 rec_fee = "yes"
-        if "kostenpflichtiger_Parkplatz" in desc:
+        if "kostenpflichtiger_Parkplatz" in tags:
             spec = de_hours(fdesc)
             rec_fee = "no" if spec else "yes"
             if spec:
                 rec["fc"] = f"yes @ ({spec})"
+        bans = [v for k, vs in seg.items() if k in ("nur_Bewohner", "Ladezone", "loading_zone", "Behindertenparkplatz", "Halteverbot", "Parkverbot") for v in vs
+                if v != meter]
+        if bans:
+            h = off_during("; ".join(bans))
+            if not h:
+                return None
+            rec["h"] = h
+            rec_fee = rec_fee or "no"
+        elif tags & {"nur_Bewohner", "Halteverbot"} or ("Parkverbotsschild" in tags and not tags & {"Parkuhr", "Parkschild"}):
+            if not ("Parkverbot" in seg and meter):
+                return None  # ohne Zeiten: immer gesperrt bzw. nur Bewohner
     elif uid == "friedrichshafen_easypark":
         parts = dict((p.split(":", 1)[0].strip(), p.split(":", 1)[1].strip()) for p in fdesc.split(";") if ":" in p)
         paid = next((v for k, v in parts.items() if k.startswith("Gebührenpflicht") and re.search(r"\d", v) and "min" not in v), None)
@@ -327,11 +342,18 @@ def convert(x, uid):
     else:
         if re.search(r"(?i)\b(nur )?mit parkschein\b", desc):
             rec_fee = "yes"
-        m = re.search(r"(?i)(\d+)\s*(min|h)\b[^|]*parkscheibe", desc)
+        if re.search(r"(?i)mit parkuhr|parks[cv]hein|gebühren an|kostenpf", desc):
+            rec_fee = "yes"
+        if re.fullmatch(r"(?i)kostenfrei|kostenlos|gebührenfrei|frei", desc) and fee is not True:
+            rec_fee = "no"
+        m = re.search(r"(?i)(?<![-–\d])(\d+)\s*(min|h|std|stunden?)\b[^|]*parkscheibe", desc) if "€" not in desc else None
         if m:
             rec["d"] = 1
             rec_fee = rec_fee or "no"
-            rec["m"] = f"{int(m.group(1)) * (60 if m.group(2).lower() == 'h' else 1)} minutes"
+            rec["m"] = f"{int(m.group(1)) * (1 if m.group(2).lower().startswith('min') else 60)} minutes"
+            spec = de_hours(desc.split(",")[0])
+            if spec:
+                rec["mc"] = rec.pop("m") + f" @ ({spec})"
         elif re.search(r"(?i)parkscheibe", desc):
             rec["d"] = 1
         if re.fullmatch(r"(?i)frei|kostenlos|gebührenfrei", desc) and fee is not True:
@@ -339,7 +361,7 @@ def convert(x, uid):
         if fdesc and not re.search(r"(?i)^\[|online|automat$", fdesc):
             if re.fullmatch(r"(?i)kostenlos|gebührenfrei|frei", fdesc) and fee is not True:
                 rec_fee = "no"
-            elif fee is not False:
+            elif fee is not False and re.search(r"\d\s*(€|EUR)", fdesc):
                 rec["t"] = fdesc[:300]
         if fdesc.startswith("[{") and re.search(r"(?i)kostenlos", fdesc) and fee is not True:
             rec_fee = "no"
@@ -347,8 +369,18 @@ def convert(x, uid):
             rec["t"] = desc[:300]  # Tarif steht in der Beschreibung (z. B. Herrenberg, Huefner)
         if re.search(r"(?i)die ersten (\d+) minuten kostenlos", desc) and fee is False:
             rec_fee = None  # "kostenlos" nur fuer eine Zeit: danach unbekannt
+    me = re.search(r"werktags ab (\d+) Uhr bis (\d+) Uhr unbegrenzt(?:, und samstags ab (\d+) Uhr unbegrenzt)?(, sonntags unbegrenzt)?", desc)
+    if me and "m" in rec and me.group(4):
+        wd = f"Mo-Fr {int(me.group(2)):02d}:00-{int(me.group(1)):02d}:00"
+        sat = f"; Sa {int(me.group(2)):02d}:00-{int(me.group(3)):02d}:00" if me.group(3) else f"; Sa {int(me.group(2)):02d}:00-{int(me.group(1)):02d}:00"
+        rec["mc"] = rec.pop("m") + f" @ ({wd}{sat})"
     if "unbegrenzt" in low and "m" in rec:
         rec["mc"] = rec.pop("m") + " @ (" + desc[:80] + ")"  # Hoechstdauer nur zu bestimmten Zeiten, die nicht sicher lesbar sind: Widget zeigt "Hoechstdauer ?"
+    if rec_fee == "no" and "fc" not in rec and re.search(r"(?i)parkschein|parkuhr|brötchentaste|gebühren an|kostenpf|gebührenpfl(?!ichtig: )|\d+(,\d+)?\s*€", text) \
+            and not re.search(r"(?i)gebührenfreies parken|kostenlos", text):
+        rec_fee = None  # Text spricht von Gebuehr: nicht "gratis" behaupten
+    if "mc" in rec:
+        rec.pop("m", None)
     if rec_fee:
         rec["f"] = rec_fee
     if uid in CITY and (rec.get("f") == "yes" or "fc" in rec) and "c" not in rec and "t" not in rec and rec["k"] == "street_side":
@@ -398,7 +430,35 @@ def load(sites_path, sources_path):
     sites = json.load(open(sites_path, encoding="utf-8"))["items"]
     src = {s["id"]: s["uid"] for s in json.load(open(sources_path, encoding="utf-8"))["items"]}
     recs, stats = [], defaultdict(int)
+    # Esslingen: Strassenabschnitte bis 150 m neben einem Parkschein-Abschnitt gelten nicht als sicher gratis
+    grid = defaultdict(list)
     for x in sites:
+        if src.get(x.get("source_id")) == "esslingen" and x.get("has_fee") is True and x.get("lat") is not None:
+            grid[(round(x["lat"] * 200), round(x["lon"] * 140))].append((x["lat"], x["lon"]))
+    hd = defaultdict(list)
+    for x in sites:
+        if src.get(x.get("source_id")) == "heidelberg_easypark" and x.get("description") and x.get("lat") is not None:
+            hd[(round(x["lat"] * 2000), round(x["lon"] * 1400))].append((x["lat"], x["lon"], x.get("name")))
+    def near(g, lat, lon, cell, m, name=None):
+        ky, kx = round(lat * cell[0]), round(lon * cell[1])
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                for p in g.get((ky + dy, kx + dx), []):
+                    if (name is None or p[2] == name) and ((p[0] - lat) * 111320) ** 2 + ((p[1] - lon) * 74000) ** 2 < m * m:
+                        return True
+        return False
+    for x in sites:
+        uid = src.get(x.get("source_id"), "")
+        if x.get("lat") is None:
+            continue
+        if uid == "esslingen" and x.get("has_fee") is False and near(grid, x["lat"], x["lon"], (200, 140), 150):
+            x["_nearfee"] = True
+        if uid == "heidelberg_easypark" and not x.get("description") and near(hd, x["lat"], x["lon"], (2000, 1400), 6, x.get("name")):
+            x["_dup"] = True
+    for x in sites:
+        if x.get("_dup"):
+            stats["mb_dup"] += 1
+            continue
         uid = src.get(x.get("source_id"), "")
         stats["mb_sites"] += 1
         if uid in SKIP_SOURCES or x.get("purpose") not in (None, "CAR") or x.get("lat") is None:
