@@ -1,0 +1,21 @@
+{
+  "_hinweis": "Von Hand gepflegte Tarife, wenn MobiData und OpenStreetMap keinen Preis kennen. Ein Eintrag gilt für Parkplätze im Umkreis von 60 m um lat/lon. 'tarif' im Stil '30 Min.: 1,00 €; 1 Std.: 2,00 €; weitere Std.: 2,00 €; 24 Std.: max. 10,00 €' ODER 'charge' im OSM-Stil '0.50 EUR/23 minutes; 6 EUR/day'. Optional 'oeffnung' im OSM-Stil 'Mo-Fr 08:00-19:00'. 'quelle' und 'stand' immer angeben. Ohne Gewähr.",
+  "tarife": [
+    {
+      "name": "Parkhaus Stadtmitte Reutlingen",
+      "lat": 48.49209,
+      "lon": 9.21391,
+      "tarif": "30 Min.: 1,00 €; 1 Std.: 2,00 €; weitere Std.: 2,00 €; 24 Std.: max. 10,00 €",
+      "quelle": "https://www.parkinglist.de/parkplatz/reutlingen/parkhaus-stadtmitte-reutlingen-3255",
+      "stand": "2026-12"
+    },
+    {
+      "name": "P+R Unter den Linden Reutlingen",
+      "lat": 48.496899,
+      "lon": 9.207671,
+      "charge": "0.50 EUR/23 minutes; 6 EUR/day",
+      "quelle": "https://www.bahnhof.de/reutlingen-hbf/parkplaetze",
+      "stand": "2026-12"
+    }
+  ]
+}
