@@ -338,6 +338,63 @@ def extras(tiles, s):
             print(f"WARN {name}: {e}", file=sys.stderr)
 
 
+# Stadttarife am Strassenrand (aus der jeweiligen Gebuehrensatzung, Quellen in der README). Gilt nur fuer Strassenabschnitte,
+# die schon als gebuehrenpflichtig bekannt sind, aber keinen Preis haben. Die Zone ist nur grob als Rechteck bekannt: Preis "≈".
+# Rechtecke nur im Kern der Stadt, damit Nachbarorte (Waiblingen, Esslingen, Fellbach, Ludwigshafen, Viernheim) nicht hineinfallen.
+# Felder: box (lat_min, lon_min, lat_max, lon_max), c (OSM charge) oder t (Tariftext), fc (Gebuehrenzeit, nur wenn keine bekannt), mc
+def _bb_first():
+    return "1,00" if datetime.now(timezone.utc).date().isoformat() >= "2027-01-01" else "0,50"
+
+
+def city_zones():
+    first = _bb_first()
+    return [
+        # Stuttgart, Parkgebuehrensatzung ab 01.10.2026: Zone City 6,40 EUR/h, 8-22 Uhr, max. 1 Std.; uebrige Gebiete 1,50 EUR/h
+        # "In der Gebuehrenzone Stuttgart-City gilt: Alle Parkplaetze sind von 8 bis 22 Uhr kostenpflichtig" (Stadt Stuttgart): auch OSM fee=no am Strassenrand
+        {"name": "Stuttgart City", "box": (48.7710, 9.1700, 48.7860, 9.1870), "c": "6.40 EUR/hour", "fc": "Mo-Su 08:00-22:00", "mc": "60 minutes @ (Mo-Su 08:00-22:00)", "all": True},
+        {"name": "Stuttgart", "box": (48.7250, 9.1100, 48.8400, 9.2550), "c": "1.50 EUR/hour"},
+        # Mannheim, Satzung ueber Parkgebuehren ab 01.02.2026: Zone 1 (Quadrate/Ring) 1,00 EUR je 15 Min, Mo-Sa 9-20; Zone 2 0,50 EUR je 15 Min,
+        # Mo-Fr 9-18, Sa 9-14, Tagessatz 8 EUR
+        {"name": "Mannheim Zone 1", "box": (49.4815, 8.4560, 49.4950, 8.4780), "c": "1.00 EUR/15 minutes", "fc": "Mo-Sa 09:00-20:00"},
+        {"name": "Mannheim Zone 2", "box": (49.4100, 8.4550, 49.5300, 8.5700), "c": "0.50 EUR/15 minutes; 8 EUR/day", "fc": "Mo-Fr 09:00-18:00; Sa 09:00-14:00"},
+        # Boeblingen, Satzung ab 01.05.2025 (Zonen 1/2 Innenstadt): erste 30 Min 0,50 EUR (ab 2027: 1,00 EUR), dann 0,50 EUR je 15 Min,
+        # Mo-Sa 8-22, 8-18 Uhr max. 60 bzw. 90 Min
+        {"name": "Böblingen Innenstadt", "box": (48.6800, 9.0040, 48.6915, 9.0200),
+         "t": f"bis 30 Minuten: {first} € bis 45 Minuten: {money_add(first, 0.5)} € bis 60 Minuten: {money_add(first, 1.0)} € bis 75 Minuten: {money_add(first, 1.5)} € bis 90 Minuten: {money_add(first, 2.0)} €",
+         "fc": "Mo-Sa 08:00-22:00", "mc": "90 minutes @ (Mo-Sa 08:00-18:00)"},
+    ]
+
+
+def money_add(first, x):
+    return f"{float(first.replace(',', '.')) + x:.2f}".replace(".", ",")
+
+
+def city_tariffs(tiles, s):
+    zones = city_zones()
+    for recs in tiles.values():
+        for r in recs:
+            if r.get("k") not in STREET or "c" in r or "t" in r:
+                continue
+            for z in zones:
+                a, b, c2, d = z["box"]
+                if a <= r["a"] <= c2 and b <= r["o"] <= d:
+                    if z.get("all") and r.get("f") == "no" and not r.get("fc"):
+                        r["f"] = "yes"
+                    if not (r.get("f") == "yes" or r.get("fc")):
+                        break
+                    if "c" in z:
+                        r["c"] = z["c"]
+                    else:
+                        r["t"] = z["t"]
+                    r["e"] = "≈"
+                    if "fc" in z and not r.get("fc") and r.get("f") == "yes":
+                        r["f"], r["fc"] = "no", f"yes @ ({z['fc']})"
+                    if "mc" in z and "mc" not in r and "m" not in r:
+                        r["mc"] = z["mc"]
+                    s["city_tariff_" + z["name"].split()[0].lower()] += 1
+                    break
+
+
 def write(out, tiles, s):
     os.makedirs(os.path.join(out, "tiles"), exist_ok=True)
     os.makedirs(os.path.join(out, "u"), exist_ok=True)
@@ -395,6 +452,7 @@ def main(argv):
         street(argv[3], tiles, s)
     if os.environ.get("NO_EXTRAS") != "1":
         extras(tiles, s)
+    city_tariffs(tiles, s)
     write(argv[2], tiles, s)
 
 

@@ -16,6 +16,78 @@
       "charge": "0.50 EUR/23 minutes; 6 EUR/day",
       "quelle": "https://www.bahnhof.de/reutlingen-hbf/parkplaetze",
       "stand": "2026-12"
+    },
+    {
+      "name": "Mannheim D3",
+      "lat": 49.48809,
+      "lon": 8.46379,
+      "tarif": "bis 30 Minuten: 0,00 € bis 60 Minuten: 2,00 €; Nacht ab 21 Uhr: 1,00 € je Stunde, 21-6 Uhr pauschal 3,00 €",
+      "quelle": "https://parken-mannheim.de/en/kennzeichenerfassung/ (MPB: erste halbe Stunde frei, erste Stunde 2 €, nachts ab 21 Uhr 1 €/h, Nacht bis 6 Uhr 3 €)",
+      "stand": "2026-12"
+    },
+    {
+      "name": "Mannheim N1/N2 Stadthaus",
+      "lat": 49.48597,
+      "lon": 8.46611,
+      "tarif": "bis 30 Minuten: 0,00 € bis 60 Minuten: 2,00 €; Nacht ab 21 Uhr: 1,00 € je Stunde, 21-6 Uhr pauschal 3,00 €",
+      "quelle": "https://parken-mannheim.de/en/kennzeichenerfassung/ (MPB: erste halbe Stunde frei, erste Stunde 2 €, nachts ab 21 Uhr 1 €/h, Nacht bis 6 Uhr 3 €)",
+      "stand": "2026-12"
+    },
+    {
+      "name": "Mannheim N6 Standard",
+      "lat": 49.4849,
+      "lon": 8.4697,
+      "tarif": "bis 30 Minuten: 0,00 € bis 60 Minuten: 2,00 €; Nacht ab 21 Uhr: 1,00 € je Stunde, 21-6 Uhr pauschal 3,00 €",
+      "quelle": "https://parken-mannheim.de/en/kennzeichenerfassung/ (MPB: erste halbe Stunde frei, erste Stunde 2 €, nachts ab 21 Uhr 1 €/h, Nacht bis 6 Uhr 3 €)",
+      "stand": "2026-12"
+    },
+    {
+      "name": "Mannheim M4a",
+      "lat": 49.48402,
+      "lon": 8.46677,
+      "tarif": "bis 30 Minuten: 0,00 € bis 60 Minuten: 2,00 €; Nacht ab 21 Uhr: 1,00 € je Stunde, 21-6 Uhr pauschal 3,00 €",
+      "quelle": "https://parken-mannheim.de/en/kennzeichenerfassung/ (MPB: erste halbe Stunde frei, erste Stunde 2 €, nachts ab 21 Uhr 1 €/h, Nacht bis 6 Uhr 3 €)",
+      "stand": "2026-12"
+    },
+    {
+      "name": "Mannheim Kunsthalle",
+      "lat": 49.48444,
+      "lon": 8.47579,
+      "tarif": "bis 30 Minuten: 0,00 € bis 60 Minuten: 2,00 €; Nacht ab 21 Uhr: 1,00 € je Stunde, 21-6 Uhr pauschal 3,00 €",
+      "quelle": "https://parken-mannheim.de/en/kennzeichenerfassung/ (MPB: erste halbe Stunde frei, erste Stunde 2 €, nachts ab 21 Uhr 1 €/h, Nacht bis 6 Uhr 3 €)",
+      "stand": "2026-12"
+    },
+    {
+      "name": "Mannheim N6 Komfort",
+      "lat": 49.48497,
+      "lon": 8.47028,
+      "tarif": "bis 30 Minuten: 0,00 € bis 60 Minuten: 2,00 € 2 Stunden: 5,00 € 3 Stunden: 8,00 € 4 Stunden: 11,00 € 5 Stunden: 13,50 €; Nacht ab 21 Uhr: 1,00 € je Stunde",
+      "quelle": "https://www.parkopedia.de/parken/garage/n6_komfort/68161/mannheim/",
+      "stand": "2026-12"
+    },
+    {
+      "name": "Mannheim Hbf P4",
+      "lat": 49.47944,
+      "lon": 8.4749,
+      "tarif": "1 Std.: 2,00 €; 2 Stunden: 4,00 €; 3 Stunden: 6,00 €; 4 Stunden: 7,30 €; 5 Stunden: 8,60 €",
+      "quelle": "https://www.bahnhof.de/mannheim-hbf/parkplaetze",
+      "stand": "2026-12"
+    },
+    {
+      "name": "Waiblingen Schwanen",
+      "lat": 48.83378,
+      "lon": 9.31927,
+      "tarif": "bis 60 Minuten: 0,00 € 2 Stunden: 1,50 € jede weitere angefangene Stunde: 1,50 € 24 Std.: max. 12,50 €; Nacht 19:00-06:30: 3,00 €",
+      "quelle": "https://www.parkinglist.de/parkplatz/waiblingen/parkplatz-schwanen-waiblingen-7734",
+      "stand": "2026-12"
+    },
+    {
+      "name": "Waiblingen Hallenbad",
+      "lat": 48.83119,
+      "lon": 9.32223,
+      "tarif": "bis 60 Minuten: 0,00 € 2 Stunden: 1,50 €; Tageshöchstsatz: 3,00 €",
+      "quelle": "https://www.parkopedia.de/parken/parkplatz/hallenbad/71334/waiblingen/",
+      "stand": "2026-12"
     }
   ]
 }
