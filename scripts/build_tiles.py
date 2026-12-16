@@ -65,7 +65,7 @@ def blocked(p, pre=""):
         return True
     if not pre and p.get("parking:condition") in ("residents", "customers", "private", "disabled", "no_parking"):
         return True
-    if not pre and p.get("capacity") and p.get("capacity") == p.get("capacity:disabled"):
+    if not pre and p.get("capacity") and p.get("capacity") in (p.get("capacity:disabled"), p.get("capacity:charging")):
         return True
     if not pre and p.get("hgv") in ("designated", "only") and p.get("motorcar") == "no":
         return True
@@ -207,8 +207,15 @@ def street(path, tiles, s):
             old = p.get(f"parking:condition:{side}")  # altes Schema
             if old in ("residents", "customers", "private", "no_parking", "no_stopping", "loading", "disabled"):
                 continue
+            ti, dflt = p.get(f"parking:condition:{side}:time_interval"), p.get(f"parking:condition:{side}:default")
             if fee is None and old in OLD_COND:
-                fee = OLD_COND[old]
+                if ti:  # altes Schema: Regel gilt nur zu dieser Zeit, sonst die Standardregel
+                    fee = OLD_COND.get(dflt) if dflt in OLD_COND else None
+                    fc = fc or f"{OLD_COND[old]} @ ({ti})"
+                    if fee is None and OLD_COND[old] == "no":
+                        fee = None  # ausserhalb der Zeit unbekannt
+                else:
+                    fee = OLD_COND[old]
             if old == "disc":
                 disc = "yes"
             ms = ms or p.get(f"parking:condition:{side}:maxstay")
@@ -348,6 +355,7 @@ def _bb_first():
 
 def city_zones():
     first = _bb_first()
+    new_year = datetime.now(timezone.utc).date().isoformat() >= "2027-01-01"
     return [
         # Stuttgart, Parkgebuehrensatzung ab 01.10.2026: Zone City 6,40 EUR/h, 8-22 Uhr, max. 1 Std.; uebrige Gebiete 1,50 EUR/h
         # "In der Gebuehrenzone Stuttgart-City gilt: Alle Parkplaetze sind von 8 bis 22 Uhr kostenpflichtig" (Stadt Stuttgart): auch OSM fee=no am Strassenrand
@@ -359,10 +367,52 @@ def city_zones():
         {"name": "Mannheim Zone 2", "box": (49.4100, 8.4550, 49.5300, 8.5700), "c": "0.50 EUR/15 minutes; 8 EUR/day", "fc": "Mo-Fr 09:00-18:00; Sa 09:00-14:00"},
         # Boeblingen, Satzung ab 01.05.2025 (Zonen 1/2 Innenstadt): erste 30 Min 0,50 EUR (ab 2027: 1,00 EUR), dann 0,50 EUR je 15 Min,
         # Mo-Sa 8-22, 8-18 Uhr max. 60 bzw. 90 Min
+        # Weitere Staedte: Satzung/Stadtseite (Quellen in der README); Rechteck = grober Kern der bezahlten Zone
+        {"name": "Karlsruhe Zone 1", "box": (49.0040, 8.3850, 49.0150, 8.4150), "c": "1.50 EUR/15 minutes"},
+        {"name": "Freiburg Innenstadt", "box": (47.9900, 7.8440, 48.0010, 7.8610), "c": "4.20 EUR/hour"},
+        {"name": "Tübingen Zone 1", "box": (48.5170, 9.0480, 48.5240, 9.0620), "c": "0.15 EUR/3 minutes", "fc": "Mo-Su 08:00-20:00"},
+        {"name": "Ulm", "box": (48.3940, 9.9830, 48.4030, 10.0000), "c": "2.50 EUR/hour", "fc": "Mo-Sa 09:00-22:00", "mc": "120 minutes @ (Mo-Sa 09:00-22:00)"},
+        {"name": "Ludwigsburg Zone 1", "box": (48.8915, 9.1880, 48.8975, 9.1970), "c": "3.00 EUR/hour", "fc": "Mo-Fr 08:00-19:00"},
+        {"name": "Konstanz Altstadt", "box": (47.6560, 9.1700, 47.6650, 9.1800), "c": "3.00 EUR/hour"},
+        {"name": "Ravensburg Zone I", "box": (47.7780, 9.6060, 47.7860, 9.6180), "c": "1.50 EUR/30 minutes"},
+        {"name": "Aalen", "box": (48.8340, 10.0880, 48.8410, 10.1000), "c": "0.50 EUR/20 minutes", "mc": "120 minutes"},
+        {"name": "Pforzheim Innenstadt", "box": (48.8890, 8.6980, 48.8960, 8.7120), "c": "2.00 EUR/hour"},
+        {"name": "Heilbronn Zone I", "box": (49.1370, 9.2120, 49.1470, 9.2260), **({"c": "1.00 EUR/20 minutes", "fc": "Mo-Su 08:00-18:00", "mc": "60 minutes @ (Mo-Su 08:00-18:00)"}
+                                                                                  if new_year else {"c": "1.50 EUR/hour"})},
+        {"name": "München Altstadt", "box": (48.1320, 11.5630, 48.1460, 11.5860), "c": "0.50 EUR/12 minutes"},
+        {"name": "München", "box": (48.0800, 11.4600, 48.2000, 11.6600), "c": "0.10 EUR/3 minutes"},
+        {"name": "Köln Innenstadt", "box": (50.9250, 6.9300, 50.9500, 6.9850), "c": "4.00 EUR/hour", "e": "ab"},
+        {"name": "Düsseldorf 1a", "box": (51.2150, 6.7700, 51.2350, 6.7950), "c": "0.90 EUR/12 minutes"},
+        {"name": "Dortmund City", "box": (51.5080, 7.4560, 51.5200, 7.4760), "c": "2.50 EUR/hour", "fc": "Mo-Su 07:00-22:00", "mc": "60 minutes @ (Mo-Su 07:00-22:00)"},
+        {"name": "Hannover Zone 1", "box": (52.3670, 9.7270, 52.3810, 9.7480), "c": "1.30 EUR/30 minutes", "fc": "Mo-Sa 09:00-20:00", "mc": "150 minutes @ (Mo-Sa 09:00-20:00)"},
+        {"name": "Nürnberg Altstadt", "box": (49.4450, 11.0650, 49.4600, 11.0870), "c": "1.25 EUR/30 minutes", "e": "ab"},
+        {"name": "Dresden Altstadt", "box": (51.0440, 13.7250, 51.0560, 13.7480), "c": "2.40 EUR/hour; 12 EUR/day", "fc": "Mo-Su 08:00-20:00"},
         {"name": "Böblingen Innenstadt", "box": (48.6800, 9.0040, 48.6915, 9.0200),
          "t": f"bis 30 Minuten: {first} € bis 45 Minuten: {money_add(first, 0.5)} € bis 60 Minuten: {money_add(first, 1.0)} € bis 75 Minuten: {money_add(first, 1.5)} € bis 90 Minuten: {money_add(first, 2.0)} €",
          "fc": "Mo-Sa 08:00-22:00", "mc": "90 minutes @ (Mo-Sa 08:00-18:00)"},
     ]
+
+
+def doubtful_free(tiles, s):
+    """Strassenrand "gratis" mitten zwischen bezahlten Abschnitten (mind. 2 innerhalb 60 m): als zweifelhaft markieren (fq)."""
+    paid = defaultdict(list)
+    for recs in tiles.values():
+        for r in recs:
+            if r.get("k") in STREET and (r.get("f") == "yes" or r.get("fc") or "c" in r):
+                paid[(round(r["a"] * 1000), round(r["o"] * 700))].append((r["a"], r["o"]))
+    for recs in tiles.values():
+        for r in recs:
+            if r.get("k") not in STREET or r.get("f") != "no" or r.get("fc") or "mb" in r:
+                continue
+            ky, kx, n = round(r["a"] * 1000), round(r["o"] * 700), 0
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    for a, o in paid.get((ky + dy, kx + dx), []):
+                        if ((a - r["a"]) * 111320) ** 2 + ((o - r["o"]) * 72000) ** 2 < 3600:
+                            n += 1
+            if n >= 2:
+                r["fq"] = 1
+                s["doubtful_free"] += 1
 
 
 def money_add(first, x):
@@ -386,7 +436,7 @@ def city_tariffs(tiles, s):
                         r["c"] = z["c"]
                     else:
                         r["t"] = z["t"]
-                    r["e"] = "≈"
+                    r["e"] = z.get("e", "≈")
                     if "fc" in z and not r.get("fc") and r.get("f") == "yes":
                         r["f"], r["fc"] = "no", f"yes @ ({z['fc']})"
                     if "mc" in z and "mc" not in r and "m" not in r:
@@ -453,6 +503,7 @@ def main(argv):
     if os.environ.get("NO_EXTRAS") != "1":
         extras(tiles, s)
     city_tariffs(tiles, s)
+    doubtful_free(tiles, s)
     write(argv[2], tiles, s)
 
 

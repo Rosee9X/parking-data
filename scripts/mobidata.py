@@ -75,6 +75,7 @@ def de_hours(s):
     Gibt None zurueck, wenn etwas nicht sicher erkannt wird."""
     if not s:
         return None
+    wd = bool(re.search(r"(?i)\bwerktags\b", s))
     s = re.sub(r"(?i)\bwerktags\b", "Mo-Sa", s)
     s = re.sub(r"(?i)\bvon\s+(\d)", r"\1", s).replace("_", " ").replace("/", " ; ")
     s = re.sub(r"(\d)\s*(?:h|Uhr)\b", r"\1", s)
@@ -102,7 +103,7 @@ def de_hours(s):
         rules.append(d + " " + ",".join(spans))
     if not rules or re.search(r"\d", s[pos:]):
         return None
-    return "; ".join(rules)
+    return "; ".join(rules) + ("; PH off" if wd else "")  # Feiertage sind keine Werktage
 
 
 def money(s):
@@ -146,7 +147,7 @@ def off_during(spec):
     """Zeiten, in denen man NICHT parken darf -> opening_hours der erlaubten Zeiten (ausdruecklich, ohne 'off'-Regeln)"""
     try:
         busy = {d: [False] * 1440 for d in ORDER}
-        for rule in spec.split("; "):
+        for rule in spec.replace("; PH off", "").split("; "):
             dexpr, spans = rule.split(" ", 1)
             for d in _days(dexpr):
                 for sp in spans.split(","):

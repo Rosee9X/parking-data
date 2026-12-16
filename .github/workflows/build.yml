@@ -48,11 +48,32 @@ jobs:
           curl -sSf --retry 3 --retry-delay 20 -m 300 -o mb_sites.json "$B/parking-sites?purpose=CAR"
           curl -sSf --retry 3 --retry-delay 20 -m 120 -o mb_sources.json "$B/sources"
 
+      - name: Feiertage nach Bundesland (Raster)
+        run: |
+          pip install -q shapely
+          python3 scripts/holidays.py out || (git fetch -q origin data && git show origin/data:holidays.json > out/holidays.json)
+
       - name: Kacheln bauen
         env:
           MB_SITES: mb_sites.json
           MB_SOURCES: mb_sources.json
         run: python3 scripts/build_tiles.py parking.geojsonseq out street.geojsonseq
+
+      # Faellt eine Quelle aus, wuerden die Kacheln ohne sie veroeffentlicht und die guten Daten ueberschrieben.
+      # Darum: bricht eine Zahl um mehr als 15 % gegenueber dem letzten Lauf ein, wird nicht veroeffentlicht (die alten Daten bleiben).
+      - name: Plausibilitaet gegen den letzten Lauf
+        run: |
+          git fetch -q origin data || exit 0
+          git show origin/data:stats.json > prev_stats.json 2>/dev/null || exit 0
+          python3 - <<'PY'
+          import json, sys
+          old, new = json.load(open("prev_stats.json")), json.load(open("out/stats.json"))
+          bad = [k for k in ("kept_lots", "kept_street_sides", "untagged_lots", "mb_kept", "hamburg_garages", "berlin_zone_sides")
+                 if old.get(k) and new.get(k, 0) < 0.85 * old[k]]
+          if bad:
+              print("Einbruch bei", bad, {k: (old.get(k), new.get(k)) for k in bad}); sys.exit(1)
+          print("ok")
+          PY
 
       - name: Auf Branch "data" veroeffentlichen (ohne Verlauf, damit das Repo klein bleibt)
         run: |
@@ -65,9 +86,14 @@ jobs:
           git commit -q -m "Parkplatz-Kacheln $(date -u +%Y-%m-%d)"
           git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data
 
-      # GitHub pausiert geplante Laeufe nach 60 Tagen ohne Aktivitaet im Repo: einmal im Monat ein kleiner Commit auf main
+  # GitHub pausiert geplante Laeufe nach 60 Tagen ohne Aktivitaet im Repo: einmal im Monat ein kleiner Commit auf main,
+  # als eigener Job, damit er auch laeuft, wenn der Bau einmal scheitert
+  keepalive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - name: Lebenszeichen (monatlich)
-        if: github.event_name == 'schedule'
         run: |
           if [ "$(date -u +%d)" = "01" ]; then
             git config user.name "github-actions[bot]"
