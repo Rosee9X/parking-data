@@ -32,14 +32,17 @@ jobs:
       - name: Deutschland-Auszug von Geofabrik laden
         run: curl -sSfL --retry 3 -o germany.osm.pbf https://download.geofabrik.de/europe/germany-latest.osm.pbf
 
-      - name: Parkplaetze herausfiltern
+      - name: Parkplaetze und Strassenrand-Parken herausfiltern
         run: |
           osmium tags-filter germany.osm.pbf nwr/amenity=parking -o parking.osm.pbf --overwrite
+          osmium tags-filter germany.osm.pbf w/parking:both w/parking:left w/parking:right w/parking:lane:both w/parking:lane:left w/parking:lane:right -o street.osm.pbf --overwrite
           rm germany.osm.pbf
-          osmium export parking.osm.pbf -f geojsonseq -o parking.geojsonseq --overwrite
+          # Flaechen nur als Flaeche, nicht zusaetzlich als Linie; eindeutige IDs gegen Dubletten
+          osmium export parking.osm.pbf -f geojsonseq --geometry-types=point,polygon --add-unique-id=type_id -o parking.geojsonseq --overwrite
+          osmium export street.osm.pbf -f geojsonseq --geometry-types=linestring --add-unique-id=type_id -o street.geojsonseq --overwrite
 
       - name: Kacheln bauen
-        run: python3 scripts/build_tiles.py parking.geojsonseq out
+        run: python3 scripts/build_tiles.py parking.geojsonseq out street.geojsonseq
 
       - name: Auf Branch "data" veroeffentlichen (ohne Verlauf, damit das Repo klein bleibt)
         run: |
@@ -51,3 +54,15 @@ jobs:
           git add -A
           git commit -q -m "Parkplatz-Kacheln $(date -u +%Y-%m-%d)"
           git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data
+
+      # GitHub pausiert geplante Laeufe nach 60 Tagen ohne Aktivitaet im Repo: einmal im Monat ein kleiner Commit auf main
+      - name: Lebenszeichen (monatlich)
+        if: github.event_name == 'schedule'
+        run: |
+          if [ "$(date -u +%d)" = "01" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            date -u +%Y-%m-%dT%H:%MZ > .last-build
+            git add .last-build
+            git commit -q -m "Lebenszeichen $(date -u +%Y-%m)" && git push -q origin HEAD:main || true
+          fi
