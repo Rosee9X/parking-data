@@ -41,7 +41,17 @@ jobs:
           osmium export parking.osm.pbf -f geojsonseq --geometry-types=point,polygon --add-unique-id=type_id -o parking.geojsonseq --overwrite
           osmium export street.osm.pbf -f geojsonseq --geometry-types=linestring --add-unique-id=type_id -o street.geojsonseq --overwrite
 
+      - name: MobiData BW laden (alle Pkw-Parkobjekte; faellt es aus, gelten die OSM-Daten allein)
+        continue-on-error: true
+        run: |
+          B=https://api.mobidata-bw.de/park-api/api/public/v3
+          curl -sSf --retry 3 --retry-delay 20 -m 300 -o mb_sites.json "$B/parking-sites?purpose=CAR"
+          curl -sSf --retry 3 --retry-delay 20 -m 120 -o mb_sources.json "$B/sources"
+
       - name: Kacheln bauen
+        env:
+          MB_SITES: mb_sites.json
+          MB_SOURCES: mb_sources.json
         run: python3 scripts/build_tiles.py parking.geojsonseq out street.geojsonseq
 
       - name: Auf Branch "data" veroeffentlichen (ohne Verlauf, damit das Repo klein bleibt)

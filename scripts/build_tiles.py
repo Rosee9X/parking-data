@@ -78,6 +78,25 @@ def shaky(p, pre=""):
     return bool(SHAKY_NAME.search(p.get("name", "") + " " + p.get("operator", ""))) and not pre
 
 
+UNTAGGED = defaultdict(list)
+
+
+def mobidata(tiles, s):
+    """MobiData BW (alle Pkw-Parkobjekte, vorbereitet in scripts/mobidata.py)"""
+    sites, sources = os.environ.get("MB_SITES"), os.environ.get("MB_SOURCES")
+    if not sites or not os.path.exists(sites) or not sources or not os.path.exists(sources):
+        s["mobidata_error"] = "keine Datei"
+        return
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import mobidata as mbmod
+    recs, st = mbmod.load(sites, sources)
+    for k, v in st.items():
+        s[k] = v
+    for r in recs:
+        if in_box(r["a"], r["o"]):
+            tiles[tile_key(r["a"], r["o"])].append(r)
+
+
 def tile_key(lat, lon):
     return f"{math.floor(lat * STEP)}_{math.floor(lon * STEP)}"
 
@@ -117,14 +136,28 @@ def lots(path, tiles, s):
         s["charge_conditional"] += "charge:conditional" in p
         s["fee_conditional"] += "fee:conditional" in p
         garage = p.get("parking") in GARAGE
-        if fee is None and charge is None and "charge:conditional" not in p and not garage:
-            continue  # ohne jede Preisangabe nur Parkhaeuser und Tiefgaragen (dann "Preis ?")
+        untagged = fee is None and charge is None and "charge:conditional" not in p and not garage
         pts = list(points(feat.get("geometry") or {}))
         if not pts:
             continue
         lon = sum(x[0] for x in pts) / len(pts)
         lat = sum(x[1] for x in pts) / len(pts)
         if not in_box(lat, lon):
+            continue
+        if untagged:  # ohne jede Preisangabe: eigene Kacheln (u/), das Widget holt sie nur in Gegenden mit wenig Daten (kleine Orte)
+            if p.get("access") in ("customers",) or shaky(p):
+                continue
+            rec = {"a": round(lat, 5), "o": round(lon, 5)}
+            if p.get("name"):
+                rec["n"] = str(p["name"])[:40]
+            if p.get("parking") in ("surface", "street_side", "lane"):
+                rec["k"] = p["parking"]
+            if (p.get("park_ride") not in (None, "no")) or PR_NAME.search(p.get("name", "")):
+                rec["pr"] = 1
+            if p.get("opening_hours"):
+                rec["h"] = str(p["opening_hours"])[:80]
+            UNTAGGED[tile_key(lat, lon)].append(rec)
+            s["untagged_lots"] += 1
             continue
         rec = {"a": round(lat, 5), "o": round(lon, 5)}
         for k, short in KEEP.items():
@@ -293,7 +326,7 @@ def berlin(tiles, s):
 
 
 def extras(tiles, s):
-    for name, fn in (("hamburg", hamburg), ("berlin", berlin)):
+    for name, fn in (("mobidata", mobidata), ("hamburg", hamburg), ("berlin", berlin)):
         try:
             fn(tiles, s)
         except Exception as e:  # Quelle nicht erreichbar oder Format geaendert: OSM-Daten gelten weiter
@@ -303,6 +336,7 @@ def extras(tiles, s):
 
 def write(out, tiles, s):
     os.makedirs(os.path.join(out, "tiles"), exist_ok=True)
+    os.makedirs(os.path.join(out, "u"), exist_ok=True)
     big = 0
     dump = lambda rs: json.dumps(rs, ensure_ascii=False, separators=(",", ":"))
     # Jede Kachel in Deutschland bekommt eine Datei, auch leere: so gibt es nie ein 404
@@ -319,18 +353,31 @@ def write(out, tiles, s):
                     r.pop("s", None)
                 data = dump(recs)
                 if len(data.encode()) > MAX_BYTES:
-                    recs = [r for r in recs if "c" in r or "fc" in r or r.get("f") == "no"]
+                    recs = [r for r in recs if "c" in r or "fc" in r or "t" in r or r.get("f") == "no"]
                     data = dump(recs)
                 while len(data.encode()) > MAX_BYTES and recs:
                     recs = recs[: len(recs) * 9 // 10]
                     data = dump(recs)
             with open(os.path.join(out, "tiles", key + ".json"), "w", encoding="utf-8") as fh:
                 fh.write(data)
+            us = UNTAGGED.get(key, [])
+            udata = dump(us)
+            if len(udata.encode()) > MAX_BYTES:
+                s["u_trimmed"] += 1
+                for r in us:
+                    r.pop("n", None)
+                    r.pop("h", None)
+                udata = dump(us)
+                while len(udata.encode()) > MAX_BYTES and us:
+                    us = us[: len(us) * 9 // 10]
+                    udata = dump(us)
+            with open(os.path.join(out, "u", key + ".json"), "w", encoding="utf-8") as fh:
+                fh.write(udata)
     stats = dict(s)
     stats["tiles_with_data"] = len(tiles)
     stats["tiles_trimmed"] = big
     stats["built"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
-    stats["source"] = "OpenStreetMap via Geofabrik, (c) OpenStreetMap-Mitwirkende, ODbL"
+    stats["source"] = "OpenStreetMap via Geofabrik, (c) OpenStreetMap-Mitwirkende, ODbL; MobiData BW (NVBW), dl-de/by-2.0"
     stats["tile_step_deg"] = 1 / STEP
     with open(os.path.join(out, "stats.json"), "w", encoding="utf-8") as fh:
         json.dump(stats, fh, ensure_ascii=False, indent=1)
