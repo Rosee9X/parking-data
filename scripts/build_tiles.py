@@ -336,8 +336,65 @@ def berlin(tiles, s):
     s["berlin_zones"] = len(zones)
 
 
+def koeln(tiles, s):
+    """Koeln: alle Parkscheinautomaten mit Gebuehr, Gebuehrenzeit und Hoechstparkdauer (Offene Daten Koeln, dl-de/zero-2.0).
+    Der Dateiname aendert sich monatlich: die neueste CSV wird auf der Datensatzseite gesucht."""
+    import csv
+    import io
+    from pyproj import Transformer
+    page = urllib.request.urlopen("https://offenedaten-koeln.de/dataset/parkscheinautomaten-koeln", timeout=60).read().decode("utf-8", "replace")
+    urls = sorted(set(re.findall(r'https://[^"\']*parkscheinautomat[^"\']*\.csv', page)))
+    if not urls:
+        raise RuntimeError("keine CSV gefunden")
+    raw = urllib.request.urlopen(urls[-1], timeout=120).read().decode("utf-8-sig", "replace")
+    tr = Transformer.from_crs("EPSG:25832", "EPSG:4326", always_xy=True)
+    meters = []
+    for row in csv.DictReader(io.StringIO(raw)):
+        try:
+            lon, lat = tr.transform(float(row["epsg_25832_x"]), float(row["epsg_25832_y"]))
+            amt = float(re.search(r"\d+(?:[.,]\d+)?", row["gebuehr"]).group().replace(",", "."))
+            unit = int(re.match(r"\d+", row["zeiteinheit"]).group())
+        except (ValueError, KeyError, AttributeError, TypeError):
+            continue
+        spec = re.sub(r"\s*-\s*", "-", row.get("gebuehrenzeiten", "")).replace(" + ", "; ").replace("Mo-So", "Mo-Su").replace("So ", "Su ")
+        if not re.fullmatch(r"(?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))? \d\d:\d\d-\d\d:\d\d(?:; )?)+", spec):
+            continue
+        rec = {"a": round(lat, 5), "o": round(lon, 5), "k": "street_side", "f": "no", "fc": f"yes @ ({spec})",
+               "c": f"{amt:.2f} EUR/{unit} minutes", "so": "Köln",
+               "n": "Straßenrand " + re.sub(r"\s*(ggü\.?|gegenüber|vor|neben|hinter)?\s*\d.*$", "", row.get("aufstellort", "")).strip()}
+        if row.get("hoehstparkdauer", "").isdigit():
+            rec["mc"] = f"{int(row['hoehstparkdauer']) * 60} minutes @ ({spec})"
+        meters.append(rec)
+    grid = defaultdict(list)
+    for m in meters:
+        grid[(round(m["a"] * 700), round(m["o"] * 450))].append(m)
+    used = set()
+    for recs in tiles.values():  # OSM-Strassenabschnitte mit Gebuehr ohne Preis bekommen den Preis des naechsten Automaten (bis 80 m)
+        for r in recs:
+            if r.get("k") not in STREET or "c" in r or not (r.get("f") == "yes" or r.get("fc")):
+                continue
+            best, bd = None, 6400
+            ky, kx = round(r["a"] * 700), round(r["o"] * 450)
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    for m in grid.get((ky + dy, kx + dx), []):
+                        d = ((m["a"] - r["a"]) * 111320) ** 2 + ((m["o"] - r["o"]) * 70000) ** 2
+                        if d < bd:
+                            best, bd = m, d
+            if best:
+                for k in ("f", "fc", "c", "mc", "so"):
+                    if k in best:
+                        r[k] = best[k]
+                used.add(id(best))
+                s["koeln_osm_priced"] += 1
+    for m in meters:
+        if id(m) not in used:
+            tiles[tile_key(m["a"], m["o"])].append(m)
+            s["koeln_meters"] += 1
+
+
 def extras(tiles, s):
-    for name, fn in (("mobidata", mobidata), ("hamburg", hamburg), ("berlin", berlin)):
+    for name, fn in (("mobidata", mobidata), ("hamburg", hamburg), ("berlin", berlin), ("koeln", koeln)):
         try:
             fn(tiles, s)
         except Exception as e:  # Quelle nicht erreichbar oder Format geaendert: OSM-Daten gelten weiter

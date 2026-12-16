@@ -50,7 +50,7 @@ jobs:
 
       - name: Feiertage nach Bundesland (Raster)
         run: |
-          pip install -q shapely
+          pip install -q shapely pyproj
           python3 scripts/holidays.py out || (git fetch -q origin data && git show origin/data:holidays.json > out/holidays.json)
 
       - name: Kacheln bauen
