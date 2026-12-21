@@ -4,7 +4,9 @@ name: Parkplatz-Kacheln bauen
 # und wenn sich Skript oder Workflow aendern. Geofabrik erneuert den Deutschland-Auszug jede Nacht.
 on:
   schedule:
-    - cron: "17 4 * * *"
+    # GitHub startet geplante Laeufe oft Stunden spaeter: zwei Termine; der zweite baut nur, wenn es heute noch keinen Stand gibt
+    - cron: "17 1 * * *"
+    - cron: "47 3 * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -20,7 +22,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.c.outputs.skip }}
+    steps:
+      - id: c
+        run: |
+          built=$(curl -sf https://raw.githubusercontent.com/${{ github.repository }}/data/stats.json | python3 -c "import json,sys;print(json.load(sys.stdin).get('built','')[:10])" || true)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$built" = "$(date -u +%F)" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
+
   build:
+    needs: check
+    if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -51,6 +65,7 @@ jobs:
       - name: Feiertage nach Bundesland (Raster)
         run: |
           pip install -q shapely pyproj
+          mkdir -p out
           python3 scripts/holidays.py out || (git fetch -q origin data && git show origin/data:holidays.json > out/holidays.json)
 
       - name: Kacheln bauen

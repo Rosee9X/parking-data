@@ -13,6 +13,7 @@ import json
 import math
 import os
 import sys
+import time
 import urllib.request
 
 from shapely.geometry import Point, Polygon
@@ -54,8 +55,15 @@ def main(out):
     shapes = {}
     for name in STATES:
         url = f"https://download.geofabrik.de/europe/germany/{name}.poly"
-        with urllib.request.urlopen(url, timeout=60) as r:
-            shapes[name] = prep(poly(r.read().decode()))
+        for n in range(4):
+            try:
+                with urllib.request.urlopen(url, timeout=60) as r:
+                    shapes[name] = prep(poly(r.read().decode()))
+                break
+            except Exception:
+                if n == 3:
+                    raise
+                time.sleep(30 * (n + 1))
     i0, i1 = math.floor(BBOX[0] * STEP), math.floor(BBOX[2] * STEP)
     j0, j1 = math.floor(BBOX[1] * STEP), math.floor(BBOX[3] * STEP)
     rows = []

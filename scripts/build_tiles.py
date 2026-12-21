@@ -243,10 +243,22 @@ BE_URL = ("https://gdi.berlin.de/services/wfs/parkraumbewirtschaftung?service=WF
 STREET = {"lane", "street_side", "on_kerb", "half_on_kerb"}
 
 
-def fetch_json(url):
+def fetch(url, timeout=90, tries=4):
+    """Mit Wiederholung: Staedte-Server antworten morgens oft mit 502 oder Zeitueberschreitung."""
+    import time
     req = urllib.request.Request(url, headers={"User-Agent": "parking-data (github.com/Rosee9X/parking-data)"})
-    with urllib.request.urlopen(req, timeout=90) as r:
-        return json.load(r)
+    for n in range(tries):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except Exception:
+            if n == tries - 1:
+                raise
+            time.sleep(30 * (n + 1))
+
+
+def fetch_json(url):
+    return json.loads(fetch(url))
 
 
 def lonlat(c):
@@ -342,11 +354,11 @@ def koeln(tiles, s):
     import csv
     import io
     from pyproj import Transformer
-    page = urllib.request.urlopen("https://offenedaten-koeln.de/dataset/parkscheinautomaten-koeln", timeout=60).read().decode("utf-8", "replace")
+    page = fetch("https://offenedaten-koeln.de/dataset/parkscheinautomaten-koeln", 60).decode("utf-8", "replace")
     urls = sorted(set(re.findall(r'https://[^"\']*parkscheinautomat[^"\']*\.csv', page)))
     if not urls:
         raise RuntimeError("keine CSV gefunden")
-    raw = urllib.request.urlopen(urls[-1], timeout=120).read().decode("utf-8-sig", "replace")
+    raw = fetch(urls[-1], 120).decode("utf-8-sig", "replace")
     tr = Transformer.from_crs("EPSG:25832", "EPSG:4326", always_xy=True)
     meters = []
     for row in csv.DictReader(io.StringIO(raw)):
