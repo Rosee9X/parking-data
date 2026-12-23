@@ -21,7 +21,7 @@ Für Straßenabschnitte mit Gebühr, aber ohne Preis in den Daten gilt der Tarif
 
 **Feiertage:** `holidays.json` gibt je Kachel an, welche Feiertage des Bundeslands dort gelten (Grenzen aus den Geofabrik-Polygonen). An Landesgrenzen nur die gemeinsamen; Feiertage, die nur in Teilen eines Landes gelten, bewusst nicht.
 
-**Schutz vor Ausfällen:** Bricht eine Zahl (Parkplätze, MobiData, Hamburg, Berlin) um mehr als 15 % gegenüber dem letzten Lauf ein, wird nicht veröffentlicht; die Daten vom Vortag bleiben. Straßenrand „gratis“ mitten zwischen bezahlten Abschnitten wird als „gratis?“ markiert.
+**Schutz vor Ausfällen:** Ist eine Quelle (MobiData, Hamburg, Berlin, Köln) nicht erreichbar, bleibt ihr letzter guter Stand bis zu 21 Tage erhalten, alles andere wird normal aktualisiert (`<quelle>_stand` in `stats.json`). Bricht eine Zahl (Parkplätze, MobiData, Hamburg, Berlin) um mehr als 15 % gegenüber dem letzten Lauf ein, wird nicht veröffentlicht; die Daten vom Vortag bleiben. Straßenrand „gratis“ mitten zwischen bezahlten Abschnitten wird als „gratis?“ markiert.
 
 **Kleine Orte:** Parkplätze ganz ohne Gebührenangabe in OSM liegen in eigenen Kacheln (`u/`). Das Widget lädt sie nur, wenn in der Nähe kaum etwas bekannt ist, und zeigt sie mit „Preis ?“.
 

@@ -68,8 +68,14 @@ jobs:
           mkdir -p out
           python3 scripts/holidays.py out || (git fetch -q origin data && git show origin/data:holidays.json > out/holidays.json)
 
+      - name: Letzten Stand holen (Ersatz fuer ausgefallene Quellen)
+        run: |
+          mkdir -p prev
+          git fetch -q --depth 1 origin data && git archive FETCH_HEAD | tar -x -C prev || true
+
       - name: Kacheln bauen
         env:
+          PREV_DIR: prev
           MB_SITES: mb_sites.json
           MB_SOURCES: mb_sources.json
         run: python3 scripts/build_tiles.py parking.geojsonseq out street.geojsonseq
@@ -83,7 +89,7 @@ jobs:
           python3 - <<'PY'
           import json, sys
           old, new = json.load(open("prev_stats.json")), json.load(open("out/stats.json"))
-          bad = [k for k in ("kept_lots", "kept_street_sides", "untagged_lots", "mb_kept", "hamburg_garages", "berlin_zone_sides")
+          bad = [k for k in ("kept_lots", "kept_street_sides", "untagged_lots", "mb_kept", "hamburg_garages", "berlin_zone_sides", "koeln_meters")
                  if old.get(k) and new.get(k, 0) < 0.85 * old[k]]
           if bad:
               print("Einbruch bei", bad, {k: (old.get(k), new.get(k)) for k in bad}); sys.exit(1)

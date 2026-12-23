@@ -89,8 +89,7 @@ def mobidata(tiles, s):
     """MobiData BW (alle Pkw-Parkobjekte, vorbereitet in scripts/mobidata.py)"""
     sites, sources = os.environ.get("MB_SITES"), os.environ.get("MB_SOURCES")
     if not sites or not os.path.exists(sites) or not sources or not os.path.exists(sources):
-        s["mobidata_error"] = "keine Datei"
-        return
+        raise RuntimeError("keine Datei")
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import mobidata as mbmod
     recs, st = mbmod.load(sites, sources)
@@ -405,6 +404,55 @@ def koeln(tiles, s):
             s["koeln_meters"] += 1
 
 
+# Kachelbereiche (i_min, i_max, j_min, j_max) der Stadtquellen und die Zahl, an der man sie in stats.json erkennt
+AREAS = {"hamburg": (1067, 1075, 193, 207), "berlin": (1044, 1055, 260, 277), "koeln": (1016, 1022, 135, 143)}
+COUNTS = {"mobidata": ("mb_kept", "mb_records"), "hamburg": ("hamburg_garages",), "berlin": ("berlin_zone_sides", "berlin_zones"),
+          "koeln": ("koeln_osm_priced", "koeln_meters")}
+MAX_AGE_DAYS = 21
+
+
+def keep_last(name, tiles, s):
+    """Quelle ausgefallen: ihren letzten guten Stand aus dem vorigen Lauf (PREV_DIR) uebernehmen, hoechstens MAX_AGE_DAYS alt.
+    MobiData-Saetze sind am Schluessel mb erkennbar; bei den Staedten wird der ganze Kachelbereich uebernommen."""
+    prev = os.environ.get("PREV_DIR", "")
+    try:
+        with open(os.path.join(prev, "stats.json"), encoding="utf-8") as fh:
+            old = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    stand = old.get(name + "_stand") or str(old.get("built", ""))[:10]
+    if not old.get(COUNTS[name][0]) or not stand:
+        return False
+    if (datetime.now(timezone.utc).date() - datetime.strptime(stand, "%Y-%m-%d").date()).days > MAX_AGE_DAYS:
+        return False
+    if name == "mobidata":
+        for recs in tiles.values():
+            recs[:] = [r for r in recs if "mb" not in r]
+    n = 0
+    for fn in os.listdir(os.path.join(prev, "tiles")):
+        key = fn[:-5]
+        i, j = map(int, key.split("_"))
+        if name != "mobidata":
+            a = AREAS[name]
+            if not (a[0] <= i <= a[1] and a[2] <= j <= a[3]):
+                continue
+        with open(os.path.join(prev, "tiles", fn), encoding="utf-8") as fh:
+            recs = json.load(fh)
+        if name == "mobidata":
+            tiles[key].extend(r for r in recs if "mb" in r)
+        else:
+            tiles[key] = recs
+        n += 1
+    if not n:
+        return False
+    for k in COUNTS[name]:
+        if k in old:
+            s[k] = old[k]
+    s[name + "_stand"] = stand
+    print(f"{name}: Stand vom {stand} uebernommen", file=sys.stderr)
+    return True
+
+
 def extras(tiles, s):
     for name, fn in (("mobidata", mobidata), ("hamburg", hamburg), ("berlin", berlin), ("koeln", koeln)):
         try:
@@ -412,6 +460,7 @@ def extras(tiles, s):
         except Exception as e:  # Quelle nicht erreichbar oder Format geaendert: OSM-Daten gelten weiter
             s[name + "_error"] = str(e)[:200]
             print(f"WARN {name}: {e}", file=sys.stderr)
+            keep_last(name, tiles, s)
 
 
 # Stadttarife am Strassenrand (aus der jeweiligen Gebuehrensatzung, Quellen in der README). Gilt nur fuer Strassenabschnitte,
