@@ -1,0 +1,144 @@
+import io
+import json
+import unittest
+import zipfile
+from collections import defaultdict
+from datetime import datetime, timedelta
+
+from scripts import cities, tariffs
+
+NOW = "2026-12-27T13:00:00Z"
+
+
+def collection(features, **extra):
+    return json.dumps({"type": "FeatureCollection", "features": features, "numberMatched": len(features),
+                       "numberReturned": len(features), "timeStamp": NOW, **extra}).encode()
+
+
+def point(fid, properties, coords):
+    return {"type": "Feature", "id": fid, "properties": properties,
+            "geometry": {"type": "Point", "coordinates": coords}}
+
+
+class CityTests(unittest.TestCase):
+    def test_hamburg_night_and_cap(self):
+        price = "Pro Stunde: 4,00 €\nTagesmaximum: 28,00 €\nNachtparken (21:00 - 8:00 Uhr): pro Stunde: 1,50 €, Höchstsatz: 5,00 €"
+        rows = [point("hh:1", {"name": "Alsterhaus", "art": "Parkhaus", "preise": price}, [9.99, 53.55]),
+                point("hh:2", {"name": "Unklar", "art": "Tiefgarage", "preise": "Pro Stunde: ab 3,50 €"}, [53.55, 9.99]),
+                point("hh:3", {"name": "Ohne Angaben", "art": "Parkplatz"}, [10.01, 53.55])]
+        hits = f'<FeatureCollection numberOfFeatures="3" timeStamp="{NOW}"/>'.encode()
+        files = {cities.HH_URL: collection(rows), cities.HH_HITS: hits}
+        result = cities.hamburg(files.__getitem__, NOW)
+        start = datetime.fromisoformat("2026-12-27T22:00:00+01:00")
+        self.assertEqual(tariffs.quote_record(result[0], start, start + timedelta(hours=4)), 500)
+        self.assertEqual(result[0]["t"].count("5,00 €"), 1)
+        self.assertNotIn("c", result[1])
+        self.assertNotIn("f", result[2])
+        self.assertEqual(result[1]["a"], 53.55)
+        files[cities.HH_URL] = collection(rows[:-1])
+        with self.assertRaises(ValueError):
+            cities.hamburg(files.__getitem__, NOW)
+
+    def test_hamburg_no_nearby_transfer_and_incomplete_terms(self):
+        row = point("hh:4", {"name": "Anlage A", "art": "Parkhaus", "preise": "Pro halbe Stunde: 2,50 €"}, [9.99, 53.55])
+        files = {cities.HH_URL: collection([row]), cities.HH_HITS: f'<FeatureCollection numberOfFeatures="1" timeStamp="{NOW}"/>'.encode()}
+        result = cities.hamburg(files.__getitem__, NOW)
+        self.assertEqual(result[0]["c"], "2.50 EUR/30 minutes")
+        self.assertIsNone(cities._hh_price("Pro Stunde: 2,00 €\nTagesmaximum: 25 €\nNacht: 1,50 €"))
+        self.assertIsNone(cities._hh_price("Pro Stunde: 2,00 €\nNur für Kunden"))
+
+    def test_hamburg_archive_is_location_only(self):
+        url = "https://archiv.transparenz.hamburg.de/hmbtgarchive/HMDK/parkhaeuser_json_123_snap_7.zip"
+        row = point("hh:1", {"name": "Parkhaus", "art": "Parkhaus", "preise": "keine Gebühren", "frei": 12}, [9.99, 53.55])
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive:
+            archive.writestr("de_hh_up_parkhaeuser_EPSG_4326.json", collection([row]))
+        files = {cities.HH_CATALOG: f'<a href="{url}">'.encode(), url: buf.getvalue()}
+        result = cities.hamburg_archive(files.__getitem__, NOW)[0]
+        self.assertEqual(result["layer"], "u")
+        self.assertEqual(result["preisstatus"], "Unbekannt")
+        self.assertFalse({"f", "c", "t", "rt"} & result.keys())
+
+    def test_berlin_polygon_holes_dates_and_mixed_prices(self):
+        ring = [[13.38, 52.51], [13.41, 52.51], [13.41, 52.53], [13.38, 52.53], [13.38, 52.51]]
+        hole = [[13.39, 52.515], [13.4, 52.515], [13.4, 52.52], [13.39, 52.52], [13.39, 52.515]]
+        props = {"parkzone": "1", "gebuehr": "3.50 EUR", "zeiten": "Mo-Sa 9-22 Uhr", "bemerkung": "4 Stunden am Gendarmenmarkt"}
+        feature = {"id": "parkzonen.1", "properties": props, "geometry": {"type": "Polygon", "coordinates": [ring, hole]}}
+        zone = cities.berlin(lambda url: collection([feature]), NOW)[0]
+        self.assertEqual(zone["c"], "3.50 EUR/hour")
+        base = {"f": "yes", "k": "street_side", "linie": [[13.39116, 52.52211], [13.393, 52.5222]]}
+        rows = [dict(base), dict(base, f="no"), dict(base, fc="no @ (PH)"), dict(base, c="2 EUR/hour"),
+                dict(base, linie=[[13.391, 52.516], [13.393, 52.517]]),
+                dict(base, linie=[[13.385, 52.517], [13.406, 52.517]])]
+        stats = defaultdict(int)
+        cities.apply_zones(rows, [zone], stats)
+        self.assertEqual(stats["berlin_zone_sides"], 1)
+        self.assertEqual(rows[0]["c"], "3.50 EUR/hour")
+        self.assertNotIn("mc", rows[0])
+        self.assertEqual(rows[2]["fc"], "no @ (PH)")
+        self.assertEqual(rows[3]["c"], "2 EUR/hour")
+        self.assertNotIn("c", rows[4])
+        self.assertNotIn("c", rows[5])
+        props["gebuehr"] = "2,00-3,00 Euro"
+        self.assertNotIn("c", cities.berlin(lambda url: collection([feature]), NOW)[0])
+        props["zeiten"] = "Mo-Fr 9-17 Uhr, Sa 9-14 Uhr/ Advents-Sa 9-17 Uhr"
+        props["gebuehr"] = "2,00 Euro"
+        self.assertNotIn("c", cities.berlin(lambda url: collection([feature]), NOW)[0])
+
+    def test_wfs_truncation_and_bad_crs(self):
+        data = {"type": "FeatureCollection", "features": [{"id": "z"}], "numberMatched": 2, "numberReturned": 1}
+        with self.assertRaises(ValueError):
+            cities._features(data)
+        data["numberMatched"] = 1
+        data["crs"] = {"properties": {"name": "EPSG:25832"}}
+        with self.assertRaises(ValueError):
+            cities._features(data)
+        with self.assertRaises(ValueError):
+            cities._features({"type": "FeatureCollection", "features": [{"id": "a"}] * 2, "numberMatched": 2})
+
+    def test_koeln_ticket_and_different_psa_ids(self):
+        url = "https://offenedaten-koeln.de/sites/default/files/uploaded_resources/parkscheinautomat_2026-11.csv"
+        header = "psa_nr,aufstellort,abschnitt_von,abschnitt_bis,stellplaetze,15min_frei,hoehstparkdauer,tagesgebuehr,gebuehr,zeiteinheit,gebuehrenzeiten,epsg_25832_x,epsg_25832_y\n"
+        row = '4,Neusser Str. 453,Bergstraße,Mauenheimer Gürtel,8,ja,4,nein,"0,50 €",15 min.,Mo-Sa 09:00 - 18:00,356106.204599807,5648764.55230004\n'
+        files = {cities.KOELN: f'<a href="{url}">'.encode(), url: (header + row + row.replace("4,Neusser", "2779,Neusser")).encode()}
+        meters = cities.koeln(files.__getitem__, NOW)
+        self.assertEqual([r["id"] for r in meters], ["koeln:4", "koeln:2779"])
+        self.assertEqual((meters[0]["a"], meters[0]["o"]), (50.97248, 6.95046))
+        start = datetime.fromisoformat("2026-12-28T10:00+01:00")
+        def quote(minutes, **kwargs):
+            return tariffs.quote_record(meters[0], start, start + timedelta(minutes=minutes), **kwargs)
+        self.assertIsNone(quote(15))
+        self.assertEqual(quote(15, ticket="freiticket"), 0)
+        self.assertEqual(quote(16), 100)
+        self.assertIsNone(quote(241))
+        files[url] = (header.replace("gebuehrenzeiten", "new_name") + row).encode()
+        with self.assertRaises(ValueError):
+            cities.koeln(files.__getitem__, NOW)
+
+    def test_koeln_file_order_and_host(self):
+        base = "https://offenedaten-koeln.de/sites/default/files/uploaded_resources/parkscheinautomat_"
+        page = f'<a href="{base}2026-08.csv"><a href="{base}2026-11.csv"><a href="https://invalid.de/parkscheinautomat_2027-01.csv">'
+        self.assertEqual(cities.koeln_file(page), (base + "2026-11.csv", "2026-11"))
+        with self.assertRaises(ValueError):
+            cities.koeln_file('<a href="https://invalid.de/parkscheinautomat_2027-01.csv">')
+
+    def test_karlsruhe_consistent_price_table(self):
+        p = {"id": 31, "gemeinde": "Karlsruhe", "standort": "Douglasstraße 32", "stand": NOW,
+             "gebuehren": "15 min = 1,50 €; 30 min = 3,00 €; 45 min = 4,50 €; 60 min = 6,00 €",
+             "parkzeit": "werktags 8 bis 20 Uhr", "max_parkdauer": "1 Std.", "broetchentaste": "F"}
+        feature = point("parkscheinautomaten.31", p, [460417.47, 5427328.96])
+        rows = cities.karlsruhe(lambda url: collection([feature]), NOW)
+        self.assertEqual(rows[0]["c"], "1.50 EUR/15 minutes")
+        self.assertIn("PH off", rows[0]["fc"])
+        self.assertIn("60 minutes", rows[0]["mc"])
+        p["gebuehren"] = "15 min = 1,50 €; 30 min = 4,00 €"
+        self.assertIsNone(cities._ka_table(p))
+
+    def test_bielefeld_access_and_formerly_public(self):
+        raw = ("WKT;gid;bez;typ;oeffi;kundenp;gebuehren;zufahrt;kapazitaet\n"
+               "POINT (8.54 52.03);10;Parkplatz;P;J;N;Nein;Test;10\n"
+               "POINT (8.54 52.03);11;Parkplatz;P;J;J;Nein;Test;10\n")
+        rows = cities.bielefeld(lambda url: raw.encode(), NOW)
+        self.assertTrue(rows[0]["q"])
+        self.assertNotIn("f", rows[0])
+        self.assertTrue(rows[1]["nur_details"])

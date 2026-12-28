@@ -1,93 +1,460 @@
 {
-  "_hinweis": "Von Hand gepflegte Tarife, wenn MobiData und OpenStreetMap keinen Preis kennen. Ein Eintrag gilt für Parkplätze im Umkreis von 60 m um lat/lon. 'tarif' im Stil '30 Min.: 1,00 €; 1 Std.: 2,00 €; weitere Std.: 2,00 €; 24 Std.: max. 10,00 €' ODER 'charge' im OSM-Stil '0.50 EUR/23 minutes; 6 EUR/day'. Optional 'oeffnung' im OSM-Stil 'Mo-Fr 08:00-19:00'. 'quelle' und 'stand' immer angeben. Ohne Gewähr.",
+  "_hinweis": "Nur tarife ist die 60-m-Liste des Widgets. nur_id gilt ausschließlich für die angegebenen Quell-IDs. Keine Zuordnung per Nähe. Stadtzonen gelten nur für bestätigte Zonen, nie automatisch für eine Stadt oder einen Straßennamen.",
+  "geprueft": "2026-12-27",
+  "zeitzone": "Europe/Berlin",
   "tarife": [
     {
       "name": "Parkhaus Stadtmitte Reutlingen",
       "lat": 48.49209,
       "lon": 9.21391,
-      "tarif": "30 Min.: 1,00 €; 1 Std.: 2,00 €; weitere Std.: 2,00 €; 24 Std.: max. 10,00 €",
-      "quelle": "https://www.parkinglist.de/parkplatz/reutlingen/parkhaus-stadtmitte-reutlingen-3255",
-      "stand": "2026-12"
-    },
-    {
-      "name": "P+R Unter den Linden Reutlingen",
-      "lat": 48.496899,
-      "lon": 9.207671,
-      "charge": "0.50 EUR/23 minutes; 6 EUR/day",
-      "quelle": "https://www.bahnhof.de/reutlingen-hbf/parkplaetze",
-      "stand": "2026-12"
-    },
-    {
-      "name": "Mannheim D3",
-      "lat": 49.48809,
-      "lon": 8.46379,
-      "tarif": "bis 30 Minuten: 0,00 € bis 60 Minuten: 2,00 €; Nacht ab 21 Uhr: 1,00 € je Stunde, 21-6 Uhr pauschal 3,00 €",
-      "quelle": "https://parken-mannheim.de/en/kennzeichenerfassung/ (MPB: erste halbe Stunde frei, erste Stunde 2 €, nachts ab 21 Uhr 1 €/h, Nacht bis 6 Uhr 3 €)",
-      "stand": "2026-12"
-    },
-    {
-      "name": "Mannheim N1/N2 Stadthaus",
-      "lat": 49.48597,
-      "lon": 8.46611,
-      "tarif": "bis 30 Minuten: 0,00 € bis 60 Minuten: 2,00 €; Nacht ab 21 Uhr: 1,00 € je Stunde, 21-6 Uhr pauschal 3,00 €",
-      "quelle": "https://parken-mannheim.de/en/kennzeichenerfassung/ (MPB: erste halbe Stunde frei, erste Stunde 2 €, nachts ab 21 Uhr 1 €/h, Nacht bis 6 Uhr 3 €)",
-      "stand": "2026-12"
-    },
-    {
-      "name": "Mannheim N6 Standard",
-      "lat": 49.4849,
-      "lon": 8.4697,
-      "tarif": "bis 30 Minuten: 0,00 € bis 60 Minuten: 2,00 €; Nacht ab 21 Uhr: 1,00 € je Stunde, 21-6 Uhr pauschal 3,00 €",
-      "quelle": "https://parken-mannheim.de/en/kennzeichenerfassung/ (MPB: erste halbe Stunde frei, erste Stunde 2 €, nachts ab 21 Uhr 1 €/h, Nacht bis 6 Uhr 3 €)",
-      "stand": "2026-12"
-    },
-    {
-      "name": "Mannheim M4a",
-      "lat": 49.48402,
-      "lon": 8.46677,
-      "tarif": "bis 30 Minuten: 0,00 € bis 60 Minuten: 2,00 €; Nacht ab 21 Uhr: 1,00 € je Stunde, 21-6 Uhr pauschal 3,00 €",
-      "quelle": "https://parken-mannheim.de/en/kennzeichenerfassung/ (MPB: erste halbe Stunde frei, erste Stunde 2 €, nachts ab 21 Uhr 1 €/h, Nacht bis 6 Uhr 3 €)",
-      "stand": "2026-12"
-    },
-    {
-      "name": "Mannheim Kunsthalle",
-      "lat": 49.48444,
-      "lon": 8.47579,
-      "tarif": "bis 30 Minuten: 0,00 € bis 60 Minuten: 2,00 €; Nacht ab 21 Uhr: 1,00 € je Stunde, 21-6 Uhr pauschal 3,00 €",
-      "quelle": "https://parken-mannheim.de/en/kennzeichenerfassung/ (MPB: erste halbe Stunde frei, erste Stunde 2 €, nachts ab 21 Uhr 1 €/h, Nacht bis 6 Uhr 3 €)",
-      "stand": "2026-12"
-    },
-    {
-      "name": "Mannheim N6 Komfort",
-      "lat": 49.48497,
-      "lon": 8.47028,
-      "tarif": "bis 30 Minuten: 0,00 € bis 60 Minuten: 2,00 € 2 Stunden: 5,00 € 3 Stunden: 8,00 € 4 Stunden: 11,00 € 5 Stunden: 13,50 €; Nacht ab 21 Uhr: 1,00 € je Stunde",
-      "quelle": "https://www.parkopedia.de/parken/garage/n6_komfort/68161/mannheim/",
-      "stand": "2026-12"
-    },
-    {
-      "name": "Mannheim Hbf P4",
-      "lat": 49.47944,
-      "lon": 8.4749,
-      "tarif": "1 Std.: 2,00 €; 2 Stunden: 4,00 €; 3 Stunden: 6,00 €; 4 Stunden: 7,30 €; 5 Stunden: 8,60 €",
-      "quelle": "https://www.bahnhof.de/mannheim-hbf/parkplaetze",
-      "stand": "2026-12"
+      "tarif": "bis 15 Minuten: 0,50 €; bis 30 Minuten: 1,00 €; bis 45 Minuten: 1,50 €; bis 60 Minuten: 2,00 €; jede weitere angefangene Stunde: 2,00 €; Tageshöchstsatz: 12,00 €",
+      "quelle": "https://www.ps-huefner.de/standort.php?id=145&ort=Reutlingen",
+      "stand": "2026-12",
+      "profil": "stadtmitte",
+      "ids": ["parkapi:huefner:22", "osm:way/35800751"],
+      "namen": ["Reutlingen Stadtmitte", "Parkhaus Stadtmitte"],
+      "hinweis": "Öffnungszeiten widersprüchlich. Stundenstaffel und Tageshöchstsatz laut Hüfner."
     },
     {
       "name": "Waiblingen Schwanen",
       "lat": 48.83378,
       "lon": 9.31927,
-      "tarif": "bis 60 Minuten: 0,00 € 2 Stunden: 1,50 € jede weitere angefangene Stunde: 1,50 € 24 Std.: max. 12,50 €; Nacht 19:00-06:30: 3,00 €",
-      "quelle": "https://www.parkinglist.de/parkplatz/waiblingen/parkplatz-schwanen-waiblingen-7734",
-      "stand": "2026-12"
+      "tarif": "Tag 09:00-19:00: bis 60 Minuten: 0,00 €; jede weitere angefangene Stunde: 1,50 €; Tageshöchstsatz: 12,50 €; Nacht 19:00-09:00: bis 60 Minuten: 0,00 €; bis 120 Minuten: 1,50 €; ab der dritten Stunde pauschal 3,00 €; auch an Sonn- und Feiertagen",
+      "quelle": "https://www.parken-waiblingen.de/de/Parken-in-Waiblingen/Parkplaetze",
+      "stand": "2026-12",
+      "profil": "waiblingen",
+      "ids": ["osm:way/22940935"],
+      "namen": ["Schwanen"]
     },
     {
       "name": "Waiblingen Hallenbad",
       "lat": 48.83119,
       "lon": 9.32223,
-      "tarif": "bis 60 Minuten: 0,00 € 2 Stunden: 1,50 €; Tageshöchstsatz: 3,00 €",
-      "quelle": "https://www.parkopedia.de/parken/parkplatz/hallenbad/71334/waiblingen/",
-      "stand": "2026-12"
+      "tarif": "Tag 09:00-19:00: bis 60 Minuten: 0,00 €; jede weitere angefangene Stunde: 1,50 €; Tageshöchstsatz: 12,50 €; Nacht 19:00-09:00: bis 60 Minuten: 0,00 €; bis 120 Minuten: 1,50 €; ab der dritten Stunde pauschal 3,00 €; auch an Sonn- und Feiertagen",
+      "quelle": "https://www.parken-waiblingen.de/de/Parken-in-Waiblingen/Parkplaetze",
+      "stand": "2026-12",
+      "profil": "waiblingen",
+      "ids": ["osm:way/27661922"],
+      "namen": ["Hallenbad"]
+    },
+    {
+      "name": "Mannheim N1/N2 Stadthaus",
+      "lat": 49.48597,
+      "lon": 8.46611,
+      "tarif": "Tag 06:00-21:00: bis 30 Minuten: 0,00 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 5,00 €; bis 180 Minuten: 8,00 €; bis 240 Minuten: 11,00 €; bis 300 Minuten: 13,50 €; jede weitere angefangene Stunde: 2,50 €; bis 21:00 max.: 18,00 €; Nacht 21:00-06:00: je angefangene Stunde: 1,00 €; bis 06:00 max.: 3,00 €",
+      "quelle": "https://parken-mannheim.de/parking/n1-n2-stadthaus-parkhaus/",
+      "stand": "2026-12",
+      "profil": "mpb",
+      "ids": ["parkapi:mannheim:PH22", "osm:way/127319590"],
+      "namen": ["N2 Stadthaus"]
+    },
+    {
+      "name": "Mannheim M4a",
+      "lat": 49.48402,
+      "lon": 8.46677,
+      "tarif": "Tag 06:00-21:00: bis 30 Minuten: 0,00 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 5,00 €; bis 180 Minuten: 8,00 €; bis 240 Minuten: 11,00 €; bis 300 Minuten: 13,50 €; jede weitere angefangene Stunde: 2,50 €; bis 21:00 max.: 18,00 €; Nacht 21:00-06:00: je angefangene Stunde: 1,00 €; bis 06:00 max.: 3,00 €",
+      "quelle": "https://parken-mannheim.de/parking/m4a-parkplatz/",
+      "stand": "2026-12",
+      "profil": "mpb",
+      "ids": ["parkapi:mannheim:M4a", "osm:way/180750793"],
+      "namen": ["M4a", "Parkplatz M4a"]
     }
-  ]
+  ],
+  "nur_id": [
+    {
+      "name": "Mannheim D3",
+      "tarif": "Tag 06:30-20:00: bis 30 Minuten: 1,00 €; bis 60 Minuten: 1,50 €; bis 120 Minuten: 3,00 €; bis 180 Minuten: 4,50 €; bis 240 Minuten: 6,00 €; bis 300 Minuten: 7,50 €; jede weitere angefangene Stunde: 1,00 €; bis 20:00 max.: 8,50 €; Nacht 20:00-06:30: je angefangene Stunde: 1,00 €; bis 06:30 max.: 3,00 €",
+      "quelle": "https://parken-mannheim.de/parking/d3/",
+      "stand": "2026-12",
+      "profil": "d3",
+      "ids": ["parkapi:mannheim:D3"],
+      "namen": ["D3"],
+      "pruefpunkt": [
+        49.48809,
+        8.46379
+      ]
+    },
+    {
+      "name": "Mannheim N6 Standard",
+      "tarif": "Tag 06:00-21:00: bis 30 Minuten: 0,00 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 5,00 €; bis 180 Minuten: 8,00 €; bis 240 Minuten: 11,00 €; bis 300 Minuten: 13,50 €; jede weitere angefangene Stunde: 2,50 €; bis 21:00 max.: 18,00 €; Nacht 21:00-06:00: je angefangene Stunde: 1,00 €; bis 06:00 max.: 3,00 €",
+      "quelle": "https://parken-mannheim.de/parking/n6-standard-parkhaus/",
+      "stand": "2026-12",
+      "profil": "mpb",
+      "ids": ["parkapi:mannheim:N6_Standardhaus", "osm:way/387015257"],
+      "namen": ["N6 Standardhaus", "N6 Standard"],
+      "pruefpunkt": [
+        49.4849,
+        8.4697
+      ]
+    },
+    {
+      "name": "Mannheim N6 Komfort",
+      "tarif": "Tag 06:00-21:00: bis 30 Minuten: 0,00 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 5,00 €; bis 180 Minuten: 8,00 €; bis 240 Minuten: 11,00 €; bis 300 Minuten: 13,50 €; jede weitere angefangene Stunde: 2,50 €; bis 21:00 max.: 18,00 €; Nacht 21:00-06:00: je angefangene Stunde: 1,00 €; bis 06:00 max.: 3,00 €",
+      "quelle": "https://parken-mannheim.de/parking/n6-komfort-parkhaus/",
+      "stand": "2026-12",
+      "profil": "mpb",
+      "ids": ["parkapi:mannheim:N6_Komforthaus", "osm:node/3802427261"],
+      "namen": ["N6 Komforthaus", "N6 Komfort"],
+      "pruefpunkt": [
+        49.48497,
+        8.47028
+      ]
+    },
+    {
+      "name": "Mannheim Kunsthalle",
+      "tarif": "Tag 06:30-20:00: bis 30 Minuten: 0,00 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 5,00 €; bis 180 Minuten: 8,00 €; bis 240 Minuten: 11,00 €; bis 300 Minuten: 13,50 €; jede weitere angefangene Stunde: 2,50 €; bis 20:00 max.: 18,00 €; Nacht 20:00-06:30: je angefangene Stunde: 1,00 €; bis 06:30 max.: 3,00 €; Morgentarif außer samstags bei Einfahrt 06:00-10:00 und Ausfahrt bis 20:00: bis 30 Minuten: 0,00 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 5,00 €; bis 180 Minuten: 8,00 €; bis 240 Minuten: 11,00 €; 5-14 Stunden: 13,00 €; Veranstaltung: 5,00 € für 18:00-06:00 bei Einfahrt und Zahlung 18:00-20:30",
+      "quelle": "https://parken-mannheim.de/parking/kunsthalle-tiefgarage/",
+      "stand": "2026-12",
+      "profil": "kunsthalle",
+      "ids": ["parkapi:mannheim:Kunsthalle", "osm:node/550371930"],
+      "namen": ["Kunsthalle", "Tiefgarage Kunsthalle"],
+      "pruefpunkt": [
+        49.48444,
+        8.47579
+      ]
+    },
+    {
+      "name": "Mannheim Hbf P4",
+      "tarif": "bis 30 Minuten: 0,00 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 4,00 €; bis 180 Minuten: 6,00 €; bis 240 Minuten: 7,30 €; bis 300 Minuten: 8,60 €; jede weitere angefangene Stunde: 0,60 €",
+      "quelle": "https://parken-mannheim.de/parking/hauptbahnhof-p4-parkhaus/",
+      "stand": "2026-12",
+      "profil": "p4",
+      "ids": ["parkapi:mannheim:Hauptbahnhof_P4", "osm:way/51909567"],
+      "namen": ["Hauptbahnhof P4", "Parkplatz Hbf P4"],
+      "pruefpunkt": [
+        49.47944,
+        8.4749
+      ]
+    },
+    {
+      "name": "Reutlingen APCOA Unter den Linden 8",
+      "tarif": "je angefangene Stunde: 2,00 €; je Kalendertag max.: 10,00 €",
+      "quelle": "https://www.apcoa.de/einmal-parken/standorte/reutlingen/unter-den-linden",
+      "stand": "2026-12",
+      "profil": "apcoa",
+      "ids": ["parkapi:apcoa:6737"],
+      "namen": ["Reutlingen, Unter den Linden"],
+      "adresse": "Unter den Linden 8, 72764 Reutlingen",
+      "hinweis": "Betreiberangabe für Kurzparker. Abweichende DB-Angabe, kein städtisches P+R.",
+      "pruefpunkt": [
+        48.496899,
+        9.207671
+      ]
+    },
+    {
+      "name": "Hamburg Am Hauptbahnhof",
+      "tarif": "bis 30 Minuten: 2,50 €; bis 60 Minuten: 5,00 €; jede weitere angefangene Stunde: 4,00 €; 24 Std.: max. 33,00 €",
+      "quelle": "https://www.sprinkenhof.de/asset-management/parkhaeuser/parkhaus-hauptbahnhof",
+      "stand": "2026-12",
+      "profil": "sprinkenhof",
+      "ids": ["hamburg:DE.HH.UP_PARKHAEUSER_10002"],
+      "namen": ["Am Hauptbahnhof"],
+      "hinweis": "Kurzparker laut Betreiber. Abweichende WFS-Angaben. Theaterkarte separat.",
+      "pruefpunkt": [
+        53.55472284,
+        10.00958321
+      ]
+    }
+  ],
+  "gesperrt": [
+    {
+      "name": "P+R Unter den Linden Reutlingen",
+      "grund": "Falscher Anker bei APCOA 7282. Städtische Objekte 44916 und 44930 ohne eindeutigen Nachweis der konkreten Anlage. Keine automatische Preiszuweisung.",
+      "quelle": "https://www.reutlingen.de/ceasy/resource/?download=1&id=71272#page=2"
+    },
+    {
+      "name": "Parkhaus Lederstraße Reutlingen",
+      "ab": "2027-01-01",
+      "grund": "Aus der Satzung gestrichen. Der bisherige Nachttarif entfällt. Neuen Betreibertarif separat belegen.",
+      "quelle": "https://www.reutlingen.de/ceasy/resource/?download=1&id=71272#page=2"
+    }
+  ],
+  "profile": {
+    "stadtmitte": {
+      "tag": {
+        "stufen": [[15, 50], [30, 100], [45, 150], [60, 200]],
+        "weiter": [60, 200],
+        "maximum": 1200,
+        "grenze": "Tag"
+      }
+    },
+    "waiblingen": {
+      "tag": {
+        "zeit": ["09:00", "19:00"],
+        "stufen": [[60, 0]],
+        "weiter": [60, 150],
+        "maximum": 1250,
+        "grenze": "Tag"
+      },
+      "nacht": {
+        "zeit": ["19:00", "09:00"],
+        "stufen": [[60, 0], [120, 150]],
+        "pauschale": 300
+      },
+      "auch_feiertags": true
+    },
+    "d3": {
+      "tag": {
+        "zeit": ["06:30", "20:00"],
+        "stufen": [[30, 100], [60, 150], [120, 300], [180, 450], [240, 600], [300, 750]],
+        "weiter": [60, 100],
+        "maximum": 850,
+        "grenze": "Zeitfenster"
+      },
+      "nacht": {
+        "zeit": ["20:00", "06:30"],
+        "weiter": [60, 100],
+        "maximum": 300,
+        "grenze": "Zeitfenster"
+      }
+    },
+    "mpb": {
+      "tag": {
+        "zeit": ["06:00", "21:00"],
+        "stufen": [[30, 0], [60, 200], [120, 500], [180, 800], [240, 1100], [300, 1350]],
+        "weiter": [60, 250],
+        "maximum": 1800,
+        "grenze": "Zeitfenster"
+      },
+      "nacht": {
+        "zeit": ["21:00", "06:00"],
+        "weiter": [60, 100],
+        "maximum": 300,
+        "grenze": "Zeitfenster"
+      }
+    },
+    "kunsthalle": {
+      "tag": {
+        "zeit": ["06:30", "20:00"],
+        "stufen": [[30, 0], [60, 200], [120, 500], [180, 800], [240, 1100], [300, 1350]],
+        "weiter": [60, 250],
+        "maximum": 1800,
+        "grenze": "Zeitfenster"
+      },
+      "nacht": {
+        "zeit": ["20:00", "06:30"],
+        "weiter": [60, 100],
+        "maximum": 300,
+        "grenze": "Zeitfenster"
+      },
+      "morgen": {
+        "einfahrt": ["06:00", "10:00"],
+        "ausfahrt_bis": "20:00",
+        "ausser": "Sa",
+        "stufen": [[30, 0], [60, 200], [120, 500], [180, 800], [240, 1100], [840, 1300]]
+      },
+      "event": {
+        "zeit": ["18:00", "06:00"],
+        "einfahrt_und_zahlung": ["18:00", "20:30"],
+        "pauschale": 500
+      }
+    },
+    "p4": {
+      "tag": {
+        "stufen": [[30, 0], [60, 200], [120, 400], [180, 600], [240, 730], [300, 860]],
+        "weiter": [60, 60]
+      }
+    },
+    "apcoa": {
+      "tag": {
+        "weiter": [60, 200],
+        "maximum": 1000,
+        "grenze": "Kalendertag"
+      }
+    },
+    "sprinkenhof": {
+      "tag": {
+        "stufen": [[30, 250], [60, 500]],
+        "weiter": [60, 400],
+        "maximum": 3300,
+        "grenze": "24h"
+      }
+    }
+  },
+  "stadtzonen": {
+    "reutlingen": {
+      "quelle": "https://notes.reutlingen.de/programme/Stadtrecht/stadt_web.nsf/xsp/download?documentId=50DC27BD9D3AC233C125808F0049D20A&file=%221.20_Parkgeb%C3%BChrensatzung.pdf%22",
+      "aenderung": "https://www.reutlingen.de/ceasy/resource/?download=1&id=71272#page=2",
+      "automat": "Angefangene Intervalle. EasyPark rechnet minutengenau ab. Tagesticket nur bei zugelassenem Langzeitparken, kein Tagesmaximum.",
+      "zeiten": {
+        "I": "Mo-Sa 09:00-20:00",
+        "II": "Mo-Sa 09:00-19:00",
+        "III a": "Mo-Sa 09:00-20:00",
+        "III b": "Mo-Sa 09:00-19:00"
+      },
+      "zonen": [
+        {
+          "zone": "I",
+          "ab": "2025-08-01",
+          "intervall_s": 1200,
+          "cent": 50
+        },
+        {
+          "zone": "II",
+          "ab": "2025-08-01",
+          "bis": "2027-01-01",
+          "intervall_s": 1380,
+          "cent": 50,
+          "kalendertag_cent": 600,
+          "monat_cent": 6500,
+          "monat_ausgenommen": ["Gönninger Bahnhöfle", "Parkhaus Lederstraße"]
+        },
+        {
+          "zone": "II",
+          "ab": "2027-01-01",
+          "intervall_s": 1380,
+          "cent": 50,
+          "kalendertag_cent": 600,
+          "monat_cent": 6500,
+          "monat_ausgenommen": ["Gönninger Bahnhöfle"]
+        },
+        {
+          "zone": "III a",
+          "ab": "2027-01-01",
+          "intervall_s": 1002,
+          "cent": 50,
+          "plaetze": ["Konrad-Adenauer-Straße", "Federnseeplatz", "Haarburger Platz", "Leonhardsplatz"]
+        },
+        {
+          "zone": "III b",
+          "ab": "2027-01-01",
+          "intervall_s": 1158,
+          "cent": 50,
+          "kalendertag_cent": 720,
+          "monat_cent": 6500,
+          "plaetze": ["Gönninger Bahnhöfle", "ehemaliges Paketpostamt", "Unter den Linden", "P+R Hauptbahnhof", "Lindach 1 (Hindenburgstraße)", "Rennwiesenhalle"],
+          "monat_ausgenommen": ["Gönninger Bahnhöfle"]
+        }
+      ],
+      "zuordnungen": [
+        {
+          "name": "Federnseeplatz",
+          "zone": "III a",
+          "ab": "2027-01-01",
+          "ids": ["osm:way/52154649", "parkapi:reutlingen:724"],
+          "adresse": "Federnseestraße, Reutlingen",
+          "quelle": "https://www.reutlingen.de/de/Leben/Tourismus-Einkaufen/ParkenParkplatz?id=15&item=parkingLocation&view=publish",
+          "hinweis": "ParkAPI 864 liegt im OSM-Polygon. Die Stadt nennt Federnseestraße 19. Nur bei beiden bestätigten IDs und weiter passender Geometrie."
+        }
+      ],
+      "aktuell": "Vorübergehend keine Kartenzahlung an den städtischen Innenstadt-Automaten ab 2027-01-01.",
+      "hinweis_quelle": "https://www.reutlingen.de/parkplaetze"
+    },
+    "boeblingen": {
+      "quelle": "https://www.boeblingen.de/site/Boeblingen-Internet/get/params_E93052849/24815065/658_6%20Satzung%20%C3%BCber%20d.Festsetzung%20der%20Geb%C3%BChren%20f.d.Parken%20an%20Parkscheinautomaten.pdf#page=2",
+      "ausgenommen": ["P+R", "Städtische Tiefgaragen"],
+      "zeiten": {
+        "1": "Mo-Sa 08:00-22:00",
+        "2": "Mo-Sa 08:00-22:00",
+        "3": "Mo-Fr 08:00-18:00; Sa 08:00-14:00",
+        "4": "Mo-Fr 08:00-18:00; Sa 08:00-14:00"
+      },
+      "zonen": [
+        {
+          "zone": "1",
+          "ab": "2025-05-01",
+          "bis": "2027-01-01",
+          "erste_30_cent": 50,
+          "intervall_s": 900,
+          "cent": 50,
+          "max_min": 60,
+          "max_zeit": "08:00-18:00"
+        },
+        {
+          "zone": "1",
+          "ab": "2027-01-01",
+          "erste_30_cent": 100,
+          "intervall_s": 900,
+          "cent": 50,
+          "max_min": 60,
+          "max_zeit": "08:00-18:00"
+        },
+        {
+          "zone": "2",
+          "ab": "2025-05-01",
+          "bis": "2027-01-01",
+          "erste_30_cent": 50,
+          "intervall_s": 900,
+          "cent": 50,
+          "max_min": 90,
+          "max_zeit": "08:00-18:00"
+        },
+        {
+          "zone": "2",
+          "ab": "2027-01-01",
+          "erste_30_cent": 100,
+          "intervall_s": 900,
+          "cent": 50,
+          "max_min": 90,
+          "max_zeit": "08:00-18:00"
+        },
+        {
+          "zone": "3",
+          "ab": "2025-05-01",
+          "erste_30_cent": 10,
+          "intervall_s": 180,
+          "cent": 10,
+          "max_min": 120
+        },
+        {
+          "zone": "4",
+          "ab": "2025-05-01",
+          "erste_30_cent": 10,
+          "intervall_s": 900,
+          "cent": 5
+        }
+      ]
+    },
+    "heilbronn": {
+      "quelle": "https://www.heilbronn.de/umwelt-mobilitaet/mobilitaet/parken/oeffentliche-parkplaetze.html",
+      "aenderung": "https://www.heilbronn.de/kommunikation/pressemitteilungen/details/artikel/parkgebuehren-werden-angepasst.html",
+      "zeiten": {
+        "I": "Mo-Sa 08:00-18:00; PH off",
+        "II": "Mo-Sa 08:00-18:00; PH off",
+        "III": "Mo-Sa 08:00-18:00; PH off"
+      },
+      "zonen": [
+        {
+          "zone": "I",
+          "bis": "2027-01-01",
+          "intervall_s": 1200,
+          "cent": 50
+        },
+        {
+          "zone": "I",
+          "ab": "2027-01-01",
+          "intervall_s": 1200,
+          "cent": 100,
+          "max_min": 60,
+          "zeit": "Mo-Su 08:00-18:00"
+        },
+        {
+          "zone": "II",
+          "bis": "2027-01-01",
+          "intervall_s": 1800,
+          "cent": 50
+        },
+        {
+          "zone": "II",
+          "ab": "2027-01-01",
+          "intervall_s": 1800,
+          "cent": 100,
+          "max_min": 120
+        },
+        {
+          "zone": "III",
+          "bis": "2027-01-01",
+          "intervall_s": 1800,
+          "cent": 20
+        },
+        {
+          "zone": "III",
+          "ab": "2027-01-01",
+          "intervall_s": 1800,
+          "cent": 50,
+          "max_min": 240
+        }
+      ]
+    }
+  }
 }

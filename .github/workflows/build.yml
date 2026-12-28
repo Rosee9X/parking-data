@@ -1,125 +1,125 @@
 name: Parkplatz-Kacheln bauen
 
-# Jeden Morgen (04:17 UTC = 05:17 Uhr Winterzeit / 06:17 Uhr Sommerzeit), von Hand ueber "Run workflow",
-# und wenn sich Skript oder Workflow aendern. Geofabrik erneuert den Deutschland-Auszug jede Nacht.
 on:
   schedule:
-    # GitHub startet geplante Laeufe oft Stunden spaeter: zwei Termine; der zweite baut nur, wenn es heute noch keinen Stand gibt
     - cron: "17 1 * * *"
     - cron: "47 3 * * *"
   workflow_dispatch:
+    inputs:
+      rollback:
+        type: boolean
+        description: "Vorige geprüfte data-Generation wiederherstellen"
+        default: false
   push:
     branches: [main]
     paths:
       - ".github/workflows/build.yml"
       - "scripts/**"
+      - "requirements.txt"
+      - "LICENSE-DATA.md"
+      - "tarife.json"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-tiles
   cancel-in-progress: false
 
+env:
+  PROJ_NETWORK: "OFF"
+  PYTHONUNBUFFERED: "1"
+
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    outputs:
-      skip: ${{ steps.c.outputs.skip }}
-    steps:
-      - id: c
-        run: |
-          built=$(curl -sf https://raw.githubusercontent.com/${{ github.repository }}/data/stats.json | python3 -c "import json,sys;print(json.load(sys.stdin).get('built','')[:10])" || true)
-          if [ "${{ github.event_name }}" = "schedule" ] && [ "$built" = "$(date -u +%F)" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
-
   build:
-    needs: check
-    if: needs.check.outputs.skip != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    if: github.ref == 'refs/heads/main' && !github.event.repository.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      previous: ${{ steps.plan.outputs.previous }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: osmium installieren
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
-
-      - name: Deutschland-Auszug von Geofabrik laden
-        run: curl -sSfL --retry 3 -o germany.osm.pbf https://download.geofabrik.de/europe/germany-latest.osm.pbf
-
-      - name: Parkplaetze und Strassenrand-Parken herausfiltern
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Geprüfte Abhängigkeiten
+        run: >-
+          python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r requirements.txt
+      - name: Offline-Tests
+        run: python -m unittest discover -s tests -v
+      - name: Vorherige Generation prüfen
+        id: plan
         run: |
-          osmium tags-filter germany.osm.pbf nwr/amenity=parking -o parking.osm.pbf --overwrite
-          osmium tags-filter germany.osm.pbf w/parking:both w/parking:left w/parking:right w/parking:lane:both w/parking:lane:left w/parking:lane:right -o street.osm.pbf --overwrite
-          rm germany.osm.pbf
-          # Flaechen nur als Flaeche, nicht zusaetzlich als Linie; eindeutige IDs gegen Dubletten
-          osmium export parking.osm.pbf -f geojsonseq --geometry-types=point,polygon --add-unique-id=type_id -o parking.geojsonseq --overwrite
-          osmium export street.osm.pbf -f geojsonseq --geometry-types=linestring --add-unique-id=type_id -o street.geojsonseq --overwrite
-
-      - name: MobiData BW laden (alle Pkw-Parkobjekte; faellt es aus, gelten die OSM-Daten allein)
-        continue-on-error: true
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then args+=(--scheduled); fi
+          python -m scripts.publish prepare prev "${args[@]}"
+      - name: osmium für einen neuen Deutschland-Auszug bereitstellen
+        if: steps.plan.outputs.action == 'build' && !inputs.rollback
         run: |
-          B=https://api.mobidata-bw.de/park-api/api/public/v3
-          curl -sSf --retry 3 --retry-delay 20 -m 300 -o mb_sites.json "$B/parking-sites?purpose=CAR"
-          curl -sSf --retry 3 --retry-delay 20 -m 120 -o mb_sources.json "$B/sources"
-
-      - name: Feiertage nach Bundesland (Raster)
-        run: |
-          pip install -q shapely pyproj
-          mkdir -p out
-          python3 scripts/holidays.py out || (git fetch -q origin data && git show origin/data:holidays.json > out/holidays.json)
-
-      - name: Letzten Stand holen (Ersatz fuer ausgefallene Quellen)
-        run: |
-          mkdir -p prev
-          git fetch -q --depth 1 origin data && git archive FETCH_HEAD | tar -x -C prev || true
-
-      - name: Kacheln bauen
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends osmium-tool
+      - name: Quellen einlesen und Kacheln prüfen
+        if: steps.plan.outputs.action != 'skip' && !inputs.rollback
         env:
-          PREV_DIR: prev
-          MB_SITES: mb_sites.json
-          MB_SOURCES: mb_sources.json
-        run: python3 scripts/build_tiles.py parking.geojsonseq out street.geojsonseq
-
-      # Faellt eine Quelle aus, wuerden die Kacheln ohne sie veroeffentlicht und die guten Daten ueberschrieben.
-      # Darum: bricht eine Zahl um mehr als 15 % gegenueber dem letzten Lauf ein, wird nicht veroeffentlicht (die alten Daten bleiben).
-      - name: Plausibilitaet gegen den letzten Lauf
+          PLAN: ${{ steps.plan.outputs.action }}
         run: |
-          git fetch -q origin data || exit 0
-          git show origin/data:stats.json > prev_stats.json 2>/dev/null || exit 0
-          python3 - <<'PY'
-          import json, sys
-          old, new = json.load(open("prev_stats.json")), json.load(open("out/stats.json"))
-          bad = [k for k in ("kept_lots", "kept_street_sides", "untagged_lots", "mb_kept", "hamburg_garages", "berlin_zone_sides", "koeln_meters")
-                 if old.get(k) and new.get(k, 0) < 0.85 * old[k]]
-          if bad:
-              print("Einbruch bei", bad, {k: (old.get(k), new.get(k)) for k in bad}); sys.exit(1)
-          print("ok")
+          args=()
+          if [[ "$PLAN" == "retry" ]]; then args+=(--retry); fi
+          python -m scripts.build_tiles --refresh out --previous prev "${args[@]}"
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          s = json.load(open("out/stats.json"))
+          print(f"**{s['built']}** · {s['records']} + {s['u_records']} Widget-Zeilen")
+          print(f"Größte Kachel {s['largest_tile_bytes']} Bytes · Zusatzseiten {len(s['overflow'])}")
+          print(f"Gesperrte Zuordnungen {s.get('tarif_gesperrt', 0)} · Radiuskonflikte {s.get('radius_gesperrt', 0)}")
+          print()
+          print("| Quelle | Status | Datensätze | Letzter Abruf |")
+          print("|---|---|---:|---|")
+          for name, info in sorted(s["sources"].items()):
+              status = "Tarif geändert" if info.get("abweichung") else info["status"]
+              print(f"| {name} | {status} | {info['count']} | {info.get('fetched', info.get('last_good', '–'))} |")
           PY
+          tar -czf parking.tar.gz -C out .
+      - name: Geprüftes Paket übergeben
+        if: steps.plan.outputs.action != 'skip' && !inputs.rollback
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parking-${{ github.run_id }}-${{ github.run_attempt }}
+          path: parking.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
 
-      - name: Auf Branch "data" veroeffentlichen (ohne Verlauf, damit das Repo klein bleibt)
-        run: |
-          cp LICENSE-DATA.md out/ 2>/dev/null || true
-          cd out
-          git init -q -b data
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Parkplatz-Kacheln $(date -u +%Y-%m-%d)"
-          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data
-
-  # GitHub pausiert geplante Laeufe nach 60 Tagen ohne Aktivitaet im Repo: einmal im Monat ein kleiner Commit auf main,
-  # als eigener Job, damit er auch laeuft, wenn der Bau einmal scheitert
-  keepalive:
-    if: github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.action != 'skip'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - name: Lebenszeichen (monatlich)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Geprüftes Paket laden
+        if: '!inputs.rollback'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: parking-${{ github.run_id }}-${{ github.run_attempt }}
+          path: package
+      - name: Generation prüfen und data atomar aktualisieren
+        env:
+          BASE: ${{ needs.build.outputs.previous }}
+          ROLLBACK: ${{ inputs.rollback }}
         run: |
-          if [ "$(date -u +%d)" = "01" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            date -u +%Y-%m-%dT%H:%MZ > .last-build
-            git add .last-build
-            git commit -q -m "Lebenszeichen $(date -u +%Y-%m)" && git push -q origin HEAD:main || true
+          if [[ "$ROLLBACK" == "true" ]]; then
+            python -m scripts.publish rollback candidate --expected "$BASE"
+          else
+            mkdir candidate
+            tar -xzf package/parking.tar.gz -C candidate
+            python -m scripts.publish publish candidate --expected "$BASE"
           fi

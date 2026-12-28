@@ -1,0 +1,42 @@
+name: Offline-Prüfung
+
+on:
+  push:
+    branches-ignore: [data]
+    paths:
+      - "scripts/**"
+      - "tests/**"
+      - "requirements.txt"
+      - "tarife.json"
+      - ".github/workflows/**"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "tests/**"
+      - "requirements.txt"
+      - "tarife.json"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PROJ_NETWORK: "OFF"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Geprüfte Abhängigkeiten
+        run: >-
+          python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r requirements.txt
+      - name: Offline-Tests
+        run: python -m unittest discover -s tests -v
+      - name: Shell-Syntax
+        run: bash -n scripts/osm_extract.sh

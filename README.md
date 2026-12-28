@@ -1,45 +1,69 @@
-# parking-data
+# Smart Parking Radar
 
-Kostenlose Datenquelle für das iPhone-Widget „Smart Parking Radar“.
+Kostenlose Parkplatzdaten für das iPhone-Widget. Die täglichen Importe laufen auf öffentlichen GitHub-Runnern mit offenen Daten und ohne API-Schlüssel.
 
-## Was hier passiert
+## Schnittstelle
 
-- **Jeden Morgen** (ca. 5–6 Uhr) lädt GitHub Actions den OpenStreetMap-Auszug für Deutschland von Geofabrik,
-  filtert alle öffentlichen Parkplätze mit Gebührenangabe (`fee`, `charge`, `charge:conditional`, `fee:conditional`, `maxstay`, `parking:disc`, `opening_hours`)
-  und schreibt sie als kleine Kacheln (0,05 Grad) auf den Branch **`data`**.
-- Das Widget lädt nur die Kacheln rund um deinen Standort, zum Beispiel
-  `https://raw.githubusercontent.com/Rosee9X/parking-data/data/tiles/969_184.json`.
-- `data/stats.json` zeigt nach jedem Lauf, wie viele Parkplätze in Deutschland eine Gebühr bzw. einen Tarif eingetragen haben.
+| Branch | Pfad | Inhalt |
+| --- | --- | --- |
+| `data` | `tiles/<i>_<j>.json` | Parkstandorte, Straßenabschnitte und Automaten |
+| `data` | `u/<i>_<j>.json` | Standorte ohne Preisangabe |
+| `data` | `stats.json` | Bauzeit, Mengen, Quellen, Ersatzstände, Warnungen und Zusatzseiten |
+| `data` | `holidays.json` | Feiertagsmasken je Kachel mit Angaben zu unsicheren Grenzen |
+| `main` | `tarife.json` | Geprüfte Betreiberpreise und datierte Regeln |
 
-Zusätzlich übernimmt das Skript offene Preisdaten der Städte: **Hamburg** (Parkhäuser mit Stunden-, Tages- und Nachtpreisen) und **Berlin** (Parkzonen mit Stundenpreis, Gebührenzeiten und Höchstparkdauer für den Straßenrand). Straßenrand-Parken aus OSM (`parking:left/right/both:*`) ist ebenfalls drin.
+Die Kachelkennung ist `floor(Breite × 20)_floor(Länge × 20)` auf Basis der publizierten Koordinaten. Auch eine leere Kachel enthält eine JSON-Liste. Beispiel für Reutlingen unter [tiles/969_184.json](https://raw.githubusercontent.com/Rosee9X/parking-data/data/tiles/969_184.json).
 
-**Baden-Württemberg:** Jeden Morgen (meist zwischen 2 und 6 Uhr, GitHub startet geplante Läufe teils später) lädt das Skript alle Pkw-Parkobjekte von MobiData BW (ParkAPI, rund 27.000 Einträge von über 40 Städten, Gemeinden und Betreibern, darunter kleine Orte wie Keltern, Ladenburg, Sachsenheim, Kehl, Radolfzell sowie P+R-Plätze an Haltestellen im ganzen Land). `scripts/mobidata.py` übersetzt die Texte der Gemeinden (Gebührenzeiten, Höchstparkdauer, Parkscheibe, Bewohnerzeiten, Tarife) in das Format der OSM-Daten. Was nicht sicher erkannt wird, bleibt „Preis unbekannt“.
+Die bestehenden Kurzfelder bleiben erhalten. `a` und `o` sind Breite und Länge, `n` der Name, `k` die Art und `s` die Straße. `f` beschreibt die Gebührenpflicht, `fc` deren Bedingung, `c` und `cc` die Kosten und `t` den Tariftext. `h`, `m`, `mc`, `d` und `q` stehen für Öffnungszeiten, Höchstdauer, bedingte Höchstdauer, Parkscheibe und unsicheren Zugang. `pr` kennzeichnet P+R. `mb`, `i`, `ty`, `cap` und `rt` enthalten Anbieter, ParkAPI-ID, Typ, Kapazität und den Hinweis auf verfügbare Echtzeitdaten. Die täglichen Kacheln sind eine Momentaufnahme. Für aktuelle Belegung zählt der Zeitstempel im Quelldatensatz.
 
-Für Straßenabschnitte mit Gebühr, aber ohne Preis in den Daten gilt der Tarif der Stadtsatzung (als Schätzung markiert): Friedrichshafen (Parkgebührensatzung ab 01.05.2025: gelbe Zone 4,0 ct/min, max. 17 €/Tag; rote Zone 2,2 ct/min, max. 60 min; Campus 1 €/h), Heidelberg (mindestens 3 €/h in bewirtschafteten Zonen), Esslingen (3 €/h Altstadt). Außerdem für Straßen, die als gebührenpflichtig bekannt sind: **Stuttgart** (Parkgebührensatzung ab 01.10.2026: Zone City 6,40 €/h, 8–22 Uhr, max. 1 Std.; übrige Gebiete 1,50 €/h), **Mannheim** (Satzung ab 01.02.2026: Zone 1 1,00 € je 15 Min, Mo–Sa 9–20 Uhr; Zone 2 0,50 € je 15 Min, Mo–Fr 9–18, Sa 9–14 Uhr, Tagessatz 8 €), **Böblingen** Innenstadt (Satzung ab 01.05.2025: erste 30 Min 0,50 €, ab 2027 1,00 €, dann 0,50 € je 15 Min, Mo–Sa 8–22 Uhr). Die Zonen sind nur grob als Rechteck hinterlegt. In `tarife.json`: Mannheimer City-Parkhäuser (MPB), Mannheim Hbf P4, Waiblingen Schwanen und Hallenbad. Weitere Stadtzonen (grob, als Schätzung): Karlsruhe Zone 1 (1,50 € je 15 Min ab 01.06.2026), Freiburg Innenstadt (4,20 €/h), Tübingen Zone 1 (0,15 € je 3 Min, 8–20 Uhr), Ulm (2,50 €/h, werktags 9–22, max. 2 Std.), Ludwigsburg Zone 1 (3 €/h, Mo–Fr 8–19), Konstanz Altstadt (3 €/h), Ravensburg Zone I (1,50 € je 30 Min), Aalen (0,50 € je 20 Min, max. 2 Std.), Pforzheim (2 €/h), Heilbronn Zone I (ab 2027: 1 € je 20 Min, täglich 8–18, max. 1 Std.), München (Altstadt 0,50 € je 12 Min, sonst 0,10 € je 3 Min), Köln Innenstadt (ab 4 €/h), Düsseldorf 1a (0,90 € je 12 Min), Dortmund City (2,50 €/h, 7–22, max. 1 Std.), Hannover Zone 1 (1,30 € je 30 Min, Mo–Sa 9–20), Nürnberg Altstadt (ab 1,25 € je 30 Min), Dresden Altstadt (2,40 €/h, Tag 12 €, 8–20 Uhr).
+Nur ein ausdrücklich belegtes `f=no` ohne Widerspruch darf als kostenfrei gelten. Fehlende Preise, gemischte Bedingungen und unbekannte Nutzerrechte bleiben offen. Die Schätzwerte aus Stadt-Rechtecken und aus der Höchstparkdauer entfallen.
 
-**Köln:** alle rund 2.600 Parkscheinautomaten der Stadt mit Gebühr, Gebührenzeit und Höchstparkdauer (Offene Daten Köln, monatlich neu). Straßenabschnitte aus OSM mit Gebühr bekommen den Preis des nächsten Automaten (bis 80 m).
+## Tarife und Zuordnung
 
-**Feiertage:** `holidays.json` gibt je Kachel an, welche Feiertage des Bundeslands dort gelten (Grenzen aus den Geofabrik-Polygonen). An Landesgrenzen nur die gemeinsamen; Feiertage, die nur in Teilen eines Landes gelten, bewusst nicht.
+Das Widget lädt `tarife.json` direkt von `main`. Sein Cache kann einen früheren Stand noch etwa sechs Stunden verwenden. Seine Suche im Umkreis von 60 m sieht nur Einträge aus `tarife`. Der Import prüft bei jedem Build alle Treffer in diesem Radius. Unbestätigte Nachbarn werden ausschließlich in den Detaildaten geführt. `nur_id` enthält Betreiberpreise, die nur für die dort genannten Quell-IDs und Namen gelten. Die Kontrollpunkte begrenzen die zulässige Ortsabweichung. `gesperrt` erklärt ausgeschlossene Zuordnungen.
 
-**Schutz vor Ausfällen:** Ist eine Quelle (MobiData, Hamburg, Berlin, Köln) nicht erreichbar, bleibt ihr letzter guter Stand bis zu 21 Tage erhalten, alles andere wird normal aktualisiert (`<quelle>_stand` in `stats.json`). Bricht eine Zahl (Parkplätze, MobiData, Hamburg, Berlin) um mehr als 15 % gegenüber dem letzten Lauf ein, wird nicht veröffentlicht; die Daten vom Vortag bleiben. Straßenrand „gratis“ mitten zwischen bezahlten Abschnitten wird als „gratis?“ markiert.
+Für eindeutig bestätigte Anlagen liefert der Import den Tarif direkt im Feld `t`. Die offiziellen Betreiberseiten werden bei jedem neuen Tageslauf geprüft. Ein vollständig erkanntes Preisblatt kann neue Beträge automatisch übernehmen. Änderungen erscheinen in `stats.json` und im Actions-Protokoll. Bei veränderten Bedingungen wird die Regel gesperrt. Die Datei auf `main` wird von Hand nach Prüfung aktualisiert. Der Workflow schreibt ausschließlich auf `data`.
 
-**Kleine Orte:** Parkplätze ganz ohne Gebührenangabe in OSM liegen in eigenen Kacheln (`u/`). Das Widget lädt sie nur, wenn in der Nähe kaum etwas bekannt ist, und zeigt sie mit „Preis ?“.
+Die Berechnung in `scripts/tariffs.py` dient als Referenz für Tests. Sie verwendet Cent, angefangene Intervalle und die Ortszeit Europe/Berlin. Bei unklaren Übergängen, abgelaufenen Tarifen oder fehlender Berechtigung gibt sie keinen Preis zurück. Tagesgrenzen, Kalendertickets, 24-Stunden-Tarife und Nachtfenster sind getrennt hinterlegt.
 
-Keine KI, keine bezahlten Dienste, keine Schlüssel.
+Für Reutlingen gelten ab dem 1. Januar 2027 die Zonen III a und III b. Der Federnseeplatz erhält die neue Regel erst bei übereinstimmender ParkAPI-ID, Adresse und OSM-Fläche. Die frühere P+R-Zuordnung an Unter den Linden 8 ist gesperrt. Die Satzung bleibt als Regelwerk verfügbar. Für die Zonen in Böblingen und Heilbronn sind die Preiswechsel ebenfalls datiert. Eine Zuordnung verlangt einen belegten Standort oder eine eindeutig bestätigte Zone.
 
-## Tarife selbst ergänzen
+## Quellen
 
-In `tarife.json` (Branch `main`) kannst du Tarife für Parkhäuser eintragen, die nirgends maschinenlesbar stehen.
-Auf github.com: Datei öffnen, Stift-Symbol, Eintrag kopieren und anpassen, „Commit changes“.
-Das Widget liest die Datei beim nächsten Laden (spätestens nach einem Tag).
+- **OpenStreetMap** liefert die Flächen, Punkte und Straßenseiten. Die Pkw-Regel hat Vorrang vor allgemeinem Zugang. Bedingte Gebühren und Höchstdauern bleiben erhalten. Das Feiertagsraster schneidet die Kacheln mit den Geofabrik-Länderpolygonen. An Grenzen enthält die Maske nur gemeinsame Landesfeiertage. Lokale Ausnahmen brauchen eigene Belege.
+- **MobiData BW** liefert Pkw-Anlagen, Einzelplätze, Anbieter, Regeln und Zeitstempel über ParkAPI v3. Die Abfrage prüft alle Seiten und die Gesamtzahl. Standorte erhalten die Kennung aus Anbieter-UID und Original-ID. Die Einzelplätze stehen separat unter `details/`. Einzelne Anbieter können ausfallen, während andere weiter aktualisiert werden.
+- **Hamburg** liefert Parkhäuser, Tiefgaragen und Parkplätze per WFS. Die Anzahl wird gegen die Abfrage `resultType=hits` geprüft. Bei fehlendem WFS und fehlender Sicherung kann das städtische Archiv Standorte ohne Preise in `u/` liefern.
+- **Berlin** liefert Zonen mit Gebühren und Zeitfenstern. Eine Straßenlinie muss vollständig in genau einer Zone liegen. Innenringe, bestehende OSM-Regeln und lokale Abweichungen werden berücksichtigt. Anmerkungen zu Teilgebieten bleiben an der Zone.
+- **Köln** liefert datierte Automatenlisten mit der Automaten-ID, dem Straßenabschnitt, Gebührenzeit, Höchstdauer, Freiticket und Tagesticket-Hinweis. Das Freiticket setzt einen Parkschein voraus. Bei längerer Nutzung zählt die volle Zeit. Ein Tagesticket-Hinweis allein belegt keinen Betrag.
+- **Karlsruhe** liefert Automaten und die Flächen der Parkraumbewirtschaftung. Ein Minutenpreis wird nur aus einer vollständig passenden Staffel übernommen.
+- **Bielefeld** liefert Standorte, Zugangshinweise und Kapazitäten. Die Stadt kennzeichnet die Angaben zur öffentlichen Nutzung als veraltet. Unklare oder beschränkte Einträge bleiben in den Detaildaten.
 
-Noch besser für alle: fehlende Tarife direkt in OpenStreetMap eintragen (`charge=*`), dann landen sie nach dem nächsten Morgenlauf automatisch hier.
+Die [Datenlizenz](LICENSE-DATA.md) nennt die Quellen und erforderlichen Vermerke.
 
-## Lauf von Hand starten
+## Betrieb und Prüfung
 
-Reiter **Actions** → „Parkplatz-Kacheln bauen“ → **Run workflow**.
-Hat GitHub den täglichen Lauf nach längerer Ruhe pausiert, dort auf **Enable workflow** tippen.
+GitHub Actions startet um 01:17 und 03:47 UTC. GitHub kann die Starts verzögern. Der zweite Lauf überspringt einen gesunden Tagesstand. Bei Teilfehlern verwendet er den geprüften Deutschland-Auszug erneut und wiederholt betroffene Quellen. Nach Änderungen an Skripten, Workflow, Abhängigkeiten, Lizenztext oder `tarife.json` auf `main` startet ein neuer Bau.
 
-## Lizenz
+Ein Einbruch des OSM-Pflichtbestands um mehr als 15 % stoppt die Freigabe. Für Ergänzungen gilt die Prüfung je Quelle. Ein Ausfall verwendet bis einschließlich Tag 21 den letzten validierten Teilbestand. Ab Tag 22 entfällt dieser Ersatz. Die nächste erfolgreiche Antwort ersetzt ihn. `stats.json` enthält pro Quelle den Prüfzeitpunkt `checked`, den letzten erfolgreichen Abruf `fetched`, den Status, die Anzahl und gegebenenfalls das Alter oder die Fehlerursache. Für den Nachbau enthält die Datei zusätzlich die Code-Revision, die Werkzeugversionen, die Prüfsumme der Tarifdatei und die Geofabrik-Prüfsumme des PBF.
 
-Kacheln: © OpenStreetMap-Mitwirkende, ODbL (siehe `LICENSE-DATA.md`). Skripte: frei verwendbar.
+Die Prüfung läuft ohne Schreibrecht. Der Freigabejob kontrolliert das Paket erneut und veröffentlicht es mit einem einzigen abgesicherten Git-Push. Bei einer zwischenzeitlichen Änderung von `data` oder `main` endet der Lauf vor der Freigabe. Der Datenbranch enthält den aktuellen Stand und höchstens zwei Vorgänger. Im Actions-Workflow „Parkplatz-Kacheln bauen“ kann `rollback` die vorige validierte Generation wiederherstellen. Der erste alte Datenstand ohne Manifest ist dafür nicht geeignet.
+
+Die Kacheln dürfen höchstens 450.000 Byte groß sein. Bei dichten Kacheln liegen Zusatzfelder in `details/`. Falls die Kachel danach noch zu groß ist, nennt `stats.json` die weiteren Seiten unter `pages/`. Das bisherige Widget liest die erste Seite. Die vollständigen Standortdaten stehen nach Breitenindex in `details/<i>.json.gz`. Sie enthalten Quell-IDs, Zeitstempel, ursprüngliche Felder, Preisbelege und Einschränkungen. `manifest.json` verweist auf die Prüfsummen in `checksums.json.gz`. Für konsistente Mehrfachabrufe kann ein Client die Commit-ID des Datenstands in seinen URLs verwenden.
+
+### Lokal prüfen
+
+Python 3.12 mit den in `requirements.txt` fixierten Paketen für den Linux-Runner. Die Tests verwenden lokale Beispiele und ein temporäres Git-Repository.
+
+```sh
+python -m pip install --only-binary=:all: --require-hashes -r requirements.txt
+python -m unittest discover -s tests -v
+bash -n scripts/osm_extract.sh
+```
+
+Der lokale Bau aus gespeicherten GeoJSON-Sequenzen benötigt keinen Netzabruf. Er verwendet ein separates Ausgabeverzeichnis und ist als Offline-Stand markiert.
+
+```sh
+python -m scripts.build_tiles parking.geojsonseq out street.geojsonseq
+```
+
+Für den produktiven Import sind ein vorheriger Datenstand und ein neuer, leerer Ausgabeordner erforderlich. Vor der Übernahme nach `main` auf einem eigenen Branch prüfen. Der Widget-Code liegt außerhalb dieses Repositories.

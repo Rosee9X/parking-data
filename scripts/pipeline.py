@@ -1,0 +1,207 @@
+"""Täglicher Bau mit getrennten Quellständen und lokalem Offline-Einstieg."""
+import argparse
+import json
+import os
+import platform
+import subprocess
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pyproj
+import shapely
+
+from . import cities, holidays, mapping, mobidata, pack, tariffs
+from .build_tiles import doubtful_free, osm_records
+from .common import parse_stamp, stamp, tile_keys
+from .sources import Sources, check_count, fetch, parkapi
+
+OSM_URL = "https://download.geofabrik.de/europe/germany-latest.osm.pbf"
+CITY_SOURCES = {
+    "hamburg": (cities.hamburg, cities.HH_URL, "hamburg_garages"),
+    "berlin": (cities.berlin, cities.BE_URL, "berlin_zones"),
+    "koeln": (cities.koeln, cities.KOELN, "koeln_meters"),
+    "karlsruhe": (cities.karlsruhe, cities.KA_URL, None),
+    "karlsruhe_flaechen": (cities.karlsruhe_areas, cities.KA_AREAS, None),
+    "bielefeld": (cities.bielefeld, cities.BIELEFELD, None),
+}
+
+
+def _osm_guard(stats, previous):
+    """Der Pflichtbestand wird getrennt von allen zuschaltbaren Quellen geprüft."""
+    for key in ("parking", "kept_lots", "kept_street_sides", "untagged_lots"):
+        if not previous.get(key) or not stats.get(key):
+            raise ValueError(f"Fehlender OSM-Vergleichswert {key}")
+        check_count(key, stats[key], previous[key])
+    if stats.get("osm_invalid", 0) > stats["parking"] * 0.01:
+        raise ValueError("Zu viele ungültige OSM-Geometrien")
+
+
+def _holidays(sources, previous, get):
+    def load():
+        grid = holidays.fetch_raster(get)
+        pack.validate_holidays(grid)
+        return [{"id": "holidays", "grid": grid}]
+
+    rows = sources.store("holidays", load, holidays.BASE)
+    if rows:
+        return rows[0]["grid"]
+    # Übergang vom alten Datenbranch, der noch keine Quellsicherungen enthielt.
+    legacy = sources.prev / "holidays.json"
+    if legacy.exists() and not previous.get("sources"):
+        grid = json.loads(legacy.read_bytes())
+        pack.validate_holidays(grid)
+        sources.status["holidays"]["legacy"] = previous["built"]
+        return grid
+    cells = list(tile_keys())
+    i0, j0 = cells[0]
+    height, width = cells[-1][0] - i0 + 1, cells[-1][1] - j0 + 1
+    return {"i0": i0, "j0": j0, "step": holidays.STEP, "rows": [[0, width] for _ in range(height)],
+            "unsicher": [f"{i}_{j}" for i, j in cells]}
+
+
+def _cities(sources, stats, previous, get):
+    rows, zones = [], []
+    for name, (parser, url, key) in CITY_SOURCES.items():
+        data = sources.store(name, lambda: parser(get, stamp(sources.now)), url, baseline=previous.get(key, 0))
+        info = sources.status[name]
+        if "fetched" in info:
+            stats[name + "_stand"] = info["fetched"][:10]
+        if "error" in info:
+            stats[name + "_error"] = info["error"]
+        if name in ("berlin", "karlsruhe_flaechen"):
+            zones.extend(data)
+        else:
+            rows.extend(data)
+        if key:
+            stats[key] = len(data)
+        else:
+            stats[name] = len(data)
+        if name == "hamburg" and not data:
+            archive = sources.store("hamburg_archiv", lambda: cities.hamburg_archive(get, stamp(sources.now)),
+                                    cities.HH_CATALOG, metadata={"rolle": "Standorte ohne Preis"})
+            stats["hamburg_archiv"] = len(archive)
+            rows.extend(archive)
+    stats["koeln_osm_priced"] = 0
+    return rows, zones
+
+
+def _stats(records, stats):
+    mb = [r for r in records if "mb" in r]
+    stats["mb_with_price"] = sum(bool(r.get("c") or r.get("t")) for r in mb)
+    stats["mb_fee_times"] = sum(bool(r.get("fc")) for r in mb)
+    stats["mb_free"] = sum(r["preisstatus"] == "Kostenfrei" for r in mb)
+    stats["mb_unknown"] = sum(r["preisstatus"] == "Unbekannt" for r in mb)
+    stats["mb_dup"] = sum(bool(r.get("nur_details")) for r in mb)
+    stats["mb_errors"] = sum(info["status"] != "ok" for name, info in stats.get("sources", {}).items()
+                             if name.startswith("parkapi:"))
+    stats["hamburg_priced"] = sum(bool(r.get("c") or r.get("t")) for r in records if r["src"] == "hamburg")
+    stats.setdefault("berlin_zone_sides", 0)
+    stats["koeln_freitickets"] = sum("freiticket" in row for row in records if row["src"] == "koeln")
+    stats["koeln_tagestickets"] = sum("tagesticket" in row for row in records if row["src"] == "koeln")
+
+
+def _assemble(records, stats, grid, zones, spots, data, rules, now, out):
+    for key in ("radius_gesperrt", "tarif_gesperrt", "tarif_anlagen", "aliases", "stadtzonen"):
+        stats.setdefault(key, 0)
+    cities.apply_zones(records, zones, stats)
+    mapping.apply(records, data, rules, now, stats)
+    doubtful_free(records, stats)
+    _stats(records, stats)
+    generation = pack.write(out, records, stats, grid, zones, spots, now)
+    if pack.validate(out) != generation:
+        raise ValueError("Fehler bei der Paketprüfung")
+    return generation
+
+
+def build(out, prev, osm_loader, *, now, get=fetch, retry=False):
+    """Der Loader liefert einen frisch geprüften OSM-Auszug und seine Kennzahlen."""
+    out, prev = Path(out), Path(prev)
+    if out.exists() and any(out.iterdir()):
+        raise ValueError("Ausgabeverzeichnis muss leer sein")
+    old = json.loads((prev / "stats.json").read_bytes())
+    sources = Sources(prev, out, now, old, retry=retry)
+    stats = defaultdict(int)
+    if retry and "osm" in sources.previous:
+        osm = sources.store("osm", None, OSM_URL, reuse=True)
+        stats.update(old["osm_stats"])
+    else:
+        def load():
+            rows, counts = osm_loader()
+            _osm_guard(counts, old)
+            stats.update(counts)
+            return rows
+
+        osm = sources.store("osm", load, OSM_URL, required=True)
+    _osm_guard(stats, old)
+    stats["osm_stats"] = dict(stats)
+    stats["build_info"] = {"revision": os.getenv("GITHUB_SHA"), "python": platform.python_version(),
+                           "pyproj": pyproj.__version__, "shapely": shapely.__version__,
+                           "tarife_sha256": pack.digest(tariffs.TARIFFS.read_bytes())}
+    if retry:
+        for key in ("mb_sites", "mb_spots_raw"):
+            stats[key] = old.get(key, 0)
+    data = tariffs.load()
+    grid = _holidays(sources, old, get)
+    extras, zones = _cities(sources, stats, old, get)
+    mb, spots = parkapi(sources, get, stats)
+    rules = mapping.operator_rules(sources, get, data)
+    stats["sources"] = sources.status
+    stats["retry"] = sources.retry()
+    stats["warnings"] = sorted(k for k, v in sources.status.items() if v["status"] != "ok" or v.get("abweichung"))
+    generation = _assemble(osm + extras + mb, stats, grid, zones, spots, data, rules, now, out)
+    print(f"Generation {generation} mit {stats['records']} + {stats['u_records']} Widget-Zeilen")
+    for name in stats["warnings"]:
+        info = sources.status[name]
+        reason = "Preisblatt geändert" if info.get("abweichung") else info.get("error", info["status"])
+        print(f"::warning::{name} ({info['status']}): {reason}")
+    return generation
+
+
+def _download_osm():
+    """Nur der produktive Workflow ruft den großen Deutschland-Auszug ab."""
+    with TemporaryDirectory(prefix="osm-") as directory:
+        path = Path(directory)
+        subprocess.run(["bash", str(pack.ROOT / "scripts" / "osm_extract.sh"), directory], check=True)
+        ts = (path / "timestamp").read_text().strip()
+        parse_stamp(ts)
+        rows, stats = osm_records(path / "parking.geojsonseq", path / "street.geojsonseq", ts)
+        stats["osm_stand"] = ts
+        stats["osm_md5"] = (path / "checksum").read_text().split()[0]
+        stats["osmium"] = (path / "osmium-version").read_text().splitlines()[0]
+        return rows, stats
+
+
+def refresh(argv):
+    args = argparse.ArgumentParser(description="Täglicher Bau aus den öffentlichen Quellen")
+    args.add_argument("out", type=Path)
+    args.add_argument("--previous", required=True, type=Path)
+    args.add_argument("--retry", action="store_true")
+    options = args.parse_args(argv)
+    build(options.out, options.previous, _download_osm, now=datetime.now(timezone.utc), retry=options.retry)
+
+
+def build_local(parking, out, streets):
+    """Aus vorhandenen Dateien bauen. Diese Variante hat keinen Netzwerkzugriff."""
+    now = datetime.now(timezone.utc)
+    rows, counts = osm_records(parking, streets, stamp(now))
+    stats = defaultdict(int, counts)
+    if os.getenv("MB_SITES") and os.getenv("MB_SOURCES"):
+        extra, mb_stats = mobidata.load(os.environ["MB_SITES"], os.environ["MB_SOURCES"])
+        rows.extend(extra)
+        stats.update(mb_stats)
+    out.mkdir(parents=True, exist_ok=True)
+    if (out / "holidays.json").exists():
+        grid = json.loads((out / "holidays.json").read_bytes())
+    else:
+        keys = list(tile_keys())
+        i0, j0 = keys[0]
+        grid = {"step": holidays.STEP, "i0": i0, "j0": j0,
+                "rows": [[0, keys[-1][1] - j0 + 1] for _ in range(keys[-1][0] - i0 + 1)],
+                "unsicher": [f"{i}_{j}" for i, j in keys]}
+    stats["offline"] = True
+    data = tariffs.load()
+    rules = {e["name"]: {"profil": data["profile"][e["profil"]], "tarif": e["tarif"], "quelle": e["quelle"],
+                         "stand": data["geprueft"], "status": "manuell"} for e in data["tarife"] + data["nur_id"]}
+    _assemble(rows, stats, grid, [], [], data, rules, now, out)

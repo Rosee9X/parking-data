@@ -1,19 +1,27 @@
-# Datenlizenz
+# Quellen und Datenlizenzen
 
-Die Kacheln auf dem Branch `data` stammen aus OpenStreetMap.
+Die automatisch erzeugten Daten stehen auf dem Branch `data`. Die Standorte und ergänzenden Quellen wurden gefiltert, normalisiert, nach Quell-ID gegliedert, teilweise zusammengeführt und in Kacheln aufgeteilt. Die Zuordnung der Gebühren, Zeitfenster und Höchstdauern ist eine Verarbeitung durch dieses Projekt. Angaben zu Quellstand, Abrufzeit, Anbieter und Einzellizenz stehen in `stats.json` unter `sources`. Die Detaildaten enthalten die jeweiligen Quellkennungen.
 
-© OpenStreetMap-Mitwirkende. Die Daten stehen unter der Open Database License (ODbL) 1.0:
-https://opendatacommons.org/licenses/odbl/1-0/ und https://www.openstreetmap.org/copyright
+## OpenStreetMap
 
-Bezogen über den Deutschland-Auszug von Geofabrik (https://download.geofabrik.de/).
+© OpenStreetMap-Mitwirkende. Die OpenStreetMap-Daten und die daraus abgeleitete Datenbank stehen unter der [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). [Urheberrecht und Lizenz](https://www.openstreetmap.org/copyright)
 
-Zusätzliche Preisdaten der Städte:
+Der [Deutschland-Auszug von Geofabrik](https://download.geofabrik.de/europe/germany.html) liefert die OSM-Objekte. Die [Geofabrik-Länderpolygone](https://download.geofabrik.de/europe/germany/) sind Grundlage des Feiertagsrasters. Die Grenzflächen wurden mit den Kacheln verschnitten.
 
-- Baden-Württemberg: MobiData BW (NVBW – Nahverkehrsgesellschaft Baden-Württemberg mbH), ParkAPI https://api.mobidata-bw.de/park-api/. Lizenzen je Datenquelle (meist Datenlizenz Deutschland – Namensnennung – 2.0 oder CC BY 4.0), Liste: https://api.mobidata-bw.de/park-api/api/public/v3/sources
+## MobiData BW
 
-- Hamburg, Parkhäuser: Freie und Hansestadt Hamburg, Behörde für Verkehr und Mobilitätswende (BVM), Datenlizenz Deutschland – Namensnennung – 2.0 (dl-de/by-2.0), https://geodienste.hamburg.de/wfs_parkhaeuser
-- Köln, Parkscheinautomaten: Stadt Köln, Offene Daten Köln, Datenlizenz Deutschland – Zero – 2.0 (dl-de/zero-2.0), https://offenedaten-koeln.de/dataset/parkscheinautomaten-koeln
-- Feiertagsraster: Landesgrenzen aus den Geofabrik-Polygonen, © OpenStreetMap-Mitwirkende, ODbL
-- Berlin, Parkraumbewirtschaftung (Parkzonen): Land Berlin, Datenlizenz Deutschland – Zero – 2.0 (dl-de/zero-2.0), https://gdi.berlin.de/services/wfs/parkraumbewirtschaftung
+**Datenpaket: MobiData BW; NVBW**. Nahverkehrsgesellschaft Baden-Württemberg mbH. [Gebündelte Parkdaten Baden-Württemberg](https://mobidata-bw.de/dataset/gebuendelte-parkdaten-bw) unter der [Datenlizenz Deutschland – Namensnennung – Version 2.0](https://www.govdata.de/dl-de/by-2-0).
 
-Die Datei `tarife.json` enthält von Hand eingetragene Tarife mit Quelle und Datum, ohne Gewähr.
+Die [ParkAPI-Quellenliste](https://api.mobidata-bw.de/park-api/api/public/v3/sources) enthält abweichende Einzellizenzen, Namen und Verweise. Diese werden im Quellenverzeichnis übernommen. Ein fehlender Einzelwert bleibt als fehlend gekennzeichnet. Die Felder `lizenz`, `urheber` und `lizenz_url` beziehen sich auf den jeweiligen Anbieter. [Hinweise zur Namensnennung](https://mobidata-bw.de/pages/faq)
+
+## Städte
+
+- **Hamburg**. Freie und Hansestadt Hamburg, Behörde für Verkehr und Mobilitätswende (BVM), [Parkhäuser Hamburg](https://suche.transparenz.hamburg.de/dataset/parkhaeuser-hamburg), [Datenlizenz Deutschland – Namensnennung – Version 2.0](https://www.govdata.de/dl-de/by-2-0). Grundlage sind der WFS und bei Ausfall die Standortdaten aus dem [amtlichen Archiv](https://data.gov.de/suche/daten/parkhauser-hamburg41c74).
+- **Berlin**. Land Berlin, [Parkraumbewirtschaftung und Parkzonen](https://daten.berlin.de/datensaetze/parkraumbewirtschaftung-parkzonen-wfs-86a217cc), [Datenlizenz Deutschland – Zero – Version 2.0](https://www.govdata.de/dl-de/zero-2-0).
+- **Köln**. Stadt Köln, [Parkscheinautomaten](https://offenedaten-koeln.de/dataset/parkscheinautomaten-koeln), [Datenlizenz Deutschland – Zero – Version 2.0](https://www.govdata.de/dl-de/zero-2-0). [Kurzzeitregel mit Parkschein](https://www.stadt-koeln.de/leben-in-koeln/verkehr/parken/broetchentaste-15-minuten-kostenfrei-parken)
+- **Karlsruhe**. Datensätze „Parkscheinautomaten“ und „Parkscheinautomatenflächen“, [Stadt Karlsruhe](https://transparenz.karlsruhe.de/organization/47f81b28-f494-4bca-a36c-b636924ad0c3), [Creative Commons Namensnennung 4.0 International](https://creativecommons.org/licenses/by/4.0/). Die Koordinaten wurden von EPSG:25832 nach WGS84 umgerechnet. [Automaten](https://transparenz.karlsruhe.de/dataset/parkscheinautomaten) · [Flächen](https://transparenz.karlsruhe.de/dataset/parkscheinautomatenflachen)
+- **Bielefeld**. © Stadt Bielefeld, Amt für Geoinformation und Kataster ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). [Parkplätze und Nutzungsbedingungen](https://bielefeld01.de/md/Daten/parkplaetze_p?FORMAT=HTML_Daten). Die Punkte wurden nach Zutrittsangaben gefiltert und für die Kacheln aufbereitet.
+
+## Betreiber und Satzungen
+
+`tarife.json` nennt die jeweilige Tarifseite, das Prüfdatum und die Zuordnung. Gespeichert werden die ausgewerteten Gebühren und Bedingungen. Bei automatischer Übernahme enthält der Datensatz den Link zur geprüften Betreiberseite und das Abrufdatum. Die Datenlizenzen der offenen Stadtquellen gelten für deren jeweilige Datensätze.

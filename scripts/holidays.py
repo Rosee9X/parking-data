@@ -9,16 +9,12 @@ Bayerns und das Augsburger Friedensfest fehlen bewusst: lieber Gebuehr angezeigt
 Zellen an Landesgrenzen bekommen nur die Feiertage, die in allen beruehrten Laendern gelten.
 Grenzen: Geofabrik-Polygone (download.geofabrik.de, (c) OpenStreetMap-Mitwirkende, ODbL).
 """
-import json
-import math
-import os
-import sys
-import time
-import urllib.request
+from collections import defaultdict
 
-from shapely.geometry import Point, Polygon
-from shapely.ops import unary_union
-from shapely.prepared import prep
+from shapely import box, make_valid, prepare, union_all
+from shapely.geometry import Polygon
+
+from .common import BBOX, STEP, tile_keys
 
 STATES = {  # Geofabrik-Name: Maske
     "baden-wuerttemberg": 1 | 4 | 64, "bayern": 1 | 4 | 64, "berlin": 2, "brandenburg": 32, "bremen": 32, "hamburg": 32,
@@ -27,75 +23,71 @@ STATES = {  # Geofabrik-Name: Maske
     "schleswig-holstein": 32, "thueringen": 16 | 32,
 }
 INNER = {"berlin": "brandenburg", "bremen": "niedersachsen"}  # Geofabrik: Brandenburg mit Berlin, Niedersachsen mit Bremen
-STEP, BBOX = 20, (47.2, 5.8, 55.1, 15.1)
+BASE = "https://download.geofabrik.de/europe/germany/"
 
 
 def poly(text):
-    rings, cur, hole = [], None, False
+    """Geofabrik .poly, einschließlich Innenringen. Abgeschnittene Daten ablehnen."""
+    outer, holes = [], []
+    ring = None
+    finished = False
     for line in text.splitlines()[1:]:
         line = line.strip()
         if not line:
             continue
+        if finished:
+            raise ValueError("Text nach Polygonende")
         if line == "END":
-            if cur is not None:
-                if not hole:
-                    rings.append(cur)
-                cur = None
-            continue
-        if cur is None:
+            if ring is None:
+                finished = True
+                continue
+            if len(ring) < 4 or ring[0] != ring[-1]:
+                raise ValueError("Unvollständiger Ring")
+            polygon = make_valid(Polygon(ring))
+            if not polygon.area:
+                raise ValueError("Leere Fläche")
+            (holes if hole else outer).append(polygon)
+            ring = None
+        elif ring is None:
             hole = line.startswith("!")
-            cur = []
-            continue
-        x, y = line.split()[:2]
-        cur.append((float(x), float(y)))
-    return unary_union([Polygon(r) for r in rings if len(r) >= 3])
+            ring = []
+        else:
+            x, y = map(float, line.split())
+            if not 4 <= x <= 16 or not 46 <= y <= 56:
+                raise ValueError("Koordinate außerhalb Deutschlands")
+            ring.append((x, y))
+    if not finished or not outer:
+        raise ValueError("Unvollständige .poly-Datei")
+    return union_all(outer).difference(union_all(holes))
 
 
-def main(out):
-    shapes = {}
-    for name in STATES:
-        url = f"https://download.geofabrik.de/europe/germany/{name}.poly"
-        for n in range(4):
-            try:
-                with urllib.request.urlopen(url, timeout=60) as r:
-                    shapes[name] = prep(poly(r.read().decode()))
-                break
-            except Exception:
-                if n == 3:
-                    raise
-                time.sleep(30 * (n + 1))
-    i0, i1 = math.floor(BBOX[0] * STEP), math.floor(BBOX[2] * STEP)
-    j0, j1 = math.floor(BBOX[1] * STEP), math.floor(BBOX[3] * STEP)
-    rows = []
-    for i in range(i0, i1 + 1):
-        row, last, n = [], None, 0
-        for j in range(j0, j1 + 1):
-            pts = [Point((j + dx) / STEP, (i + dy) / STEP) for dx in (0.1, 0.5, 0.9) for dy in (0.1, 0.5, 0.9)]
-            hit = set()
-            for name, sh in shapes.items():
-                if any(sh.contains(p) for p in pts):
-                    hit.add(name)
-            for inner, outer in INNER.items():
-                if inner in hit and all(shapes[inner].contains(p) for p in pts):
-                    hit.discard(outer)
-            m = 0
-            if hit:
-                m = 255
-                for name in hit:
-                    m &= STATES[name]
-            if m == last:
-                n += 1
-            else:
-                if last is not None:
-                    row += [last, n]
-                last, n = m, 1
-        row += [last, n]
-        rows.append(row)
-    os.makedirs(out, exist_ok=True)
-    with open(os.path.join(out, "holidays.json"), "w") as fh:
-        json.dump({"i0": i0, "j0": j0, "step": STEP, "rows": rows}, fh, separators=(",", ":"))
-    print("holidays.json", os.path.getsize(os.path.join(out, "holidays.json")), "bytes")
+def raster(shapes):
+    """Alle berührten Länder berücksichtigen, auch schmale Streifen und Enklaven."""
+    if set(shapes) != set(STATES):
+        raise ValueError("Landesgrenzen fehlen")
+    shapes = dict(shapes)
+    for inner, outer in INNER.items():
+        shapes[outer] = shapes[outer].difference(shapes[inner])
+    for shape in shapes.values():
+        prepare(shape)
+    rows = defaultdict(list)
+    borders = []
+    for i, j in tile_keys():
+        cell = box(j / STEP, i / STEP, (j + 1) / STEP, (i + 1) / STEP)
+        touched = [name for name, shape in shapes.items() if shape.intersects(cell)]
+        mask = 255 if touched else 0
+        for name in touched:
+            mask &= STATES[name]
+        if len(touched) != 1 or not shapes[touched[0]].covers(cell):
+            borders.append(f"{i}_{j}")
+        row = rows[i]
+        if row and row[-2] == mask:
+            row[-1] += 1
+        else:
+            row.extend([mask, 1])
+    return {"i0": int(BBOX[0] * STEP), "j0": int(BBOX[1] * STEP), "step": STEP,
+            "rows": list(rows.values()), "unsicher": borders}
 
 
-if __name__ == "__main__":
-    main(sys.argv[1])
+def fetch_raster(fetch):
+    return raster({name: poly(fetch(BASE + name + ".poly").decode("utf-8")) for name in STATES})
