@@ -1,3 +1,4 @@
+import gzip
 import json
 import tempfile
 import unittest
@@ -114,6 +115,62 @@ class SourceTests(unittest.TestCase):
         current = self.store(4, initial)
         self.assertEqual(current.store("hamburg", fail, url), [])
         self.assertEqual(current.status["hamburg"]["status"], "fehlend")
+
+    def test_initial_backup_has_fixed_age_and_never_replaces_a_live_source(self):
+        url = "https://example.org/hh"
+        initial = lambda: ([{"id": "hh:1", "c": "1 EUR/hour"}], "2026-12-22T06:00:00Z")
+        first = self.store(1)
+        self.assertEqual(first.store("hamburg", fail, url, initial=initial)[0]["id"], "hh:1")
+        self.assertEqual(first.status["hamburg"]["status"], "ersatz")
+        self.assertEqual(first.status["hamburg"]["age_days"], 1)
+        second = self.store(21, first)
+        self.assertTrue(second.store("hamburg", fail, url, initial=initial))
+        self.assertEqual(second.status["hamburg"]["fetched"], "2026-12-22T06:00:00Z")
+        self.assertTrue(second.status["hamburg"]["startbestand"])
+        third = self.store(22, second)
+        self.assertFalse(third.store("hamburg", fail, url, initial=initial))
+        self.assertEqual(third.status["hamburg"]["status"], "abgelaufen")
+        live = self.store(23, third)
+        live.store("hamburg", lambda: [{"id": "hh:2"}], url, initial=initial)
+        self.assertEqual(live.status["hamburg"]["status"], "ok")
+        self.assertNotIn("startbestand", live.status["hamburg"])
+        later = self.store(24, live)
+        self.assertEqual(later.store("hamburg", fail, url, initial=initial), [{"id": "hh:2"}])
+
+    def test_initial_backup_future_or_truncated_is_rejected(self):
+        for day, timestamp, count in ((1, "2026-12-23T06:00:01Z", 100), (2, "2026-12-22T06:00:00Z", 84)):
+            store = self.store(day)
+            rows = [{"id": str(i)} for i in range(count)]
+            self.assertFalse(store.store("hamburg", fail, "url", baseline=100, initial=lambda: (rows, timestamp)))
+            self.assertEqual(store.status["hamburg"]["status"], "fehlend")
+            self.assertFalse((store.out / "state/hamburg.json.gz").exists())
+
+    def test_failed_heidelberg_surveys_are_archived_without_prices(self):
+        providers = [{"id": i, "uid": uid, "name": uid, "static_status": "FAILED"}
+                     for i, uid in enumerate(sources.SURVEYS, 1)]
+        common = {"lat": 49.41, "lon": 8.69, "type": "ON_STREET", "address": "Hauptstraße",
+                  "has_fee": False, "fee_description": "kostenlos"}
+        street = {**site("1", 1, 1), **common, "side": "RIGHT",
+                  "geojson": {"type": "LineString", "coordinates": [[8.69, 49.41], [8.691, 49.41]]}}
+        spot = {**site("2", 2, 2), **common, "restrictions": [{"type": "DISABLED"}]}
+        del spot["name"], spot["address"]
+
+        def get(url):
+            items = providers if url.endswith("/sources") else [spot] if url.endswith("/parking-spots") else [street]
+            return json.dumps({"items": items, "total_count": len(items)}).encode()
+
+        store = self.store(0)
+        with patch.dict(sources.SURVEYS, {p["uid"]: 1 for p in providers}):
+            self.assertEqual(sources.parkapi(store, get, {}), ([], []))
+        for name in ("parkapi:heidelberg_easypark", "spots:heidelberg_disabled"):
+            info = store.status[name]
+            self.assertEqual((info["status"], info["count"], info["archiv_count"]), ("fehlend", 0, 1))
+            entry = json.loads(gzip.decompress((store.out / info["archiv"]).read_bytes()))[0]
+            self.assertEqual(entry["src"], name)
+            self.assertEqual(entry["ts"], street["static_data_updated_at"])
+            self.assertFalse({"f", "c", "t", "has_fee", "fee_description"} & entry.keys())
+        self.assertEqual(entry["art"], "Behindertenparkplatz")
+        self.assertNotIn("adresse", entry)
 
     def test_tariff_change_does_not_reactivate_old_price(self):
         initial = self.store(0)

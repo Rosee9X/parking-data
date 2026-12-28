@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 import pyproj
 import shapely
 
-from . import cities, holidays, mapping, mobidata, pack, tariffs
+from . import cities, heidelberg, holidays, mapping, mobidata, pack, tariffs
 from .build_tiles import doubtful_free, osm_records
 from .common import parse_stamp, stamp, tile_keys
 from .sources import Sources, check_count, fetch, parkapi
@@ -64,7 +64,9 @@ def _holidays(sources, previous, get):
 def _cities(sources, stats, previous, get):
     rows, zones = [], []
     for name, (parser, url, key) in CITY_SOURCES.items():
-        data = sources.store(name, lambda: parser(get, stamp(sources.now)), url, baseline=previous.get(key, 0))
+        initial = cities.hamburg_start if name == "hamburg" else None
+        data = sources.store(name, lambda: parser(get, stamp(sources.clock())), url,
+                             baseline=previous.get(key, 0), initial=initial)
         info = sources.status[name]
         if "fetched" in info:
             stats[name + "_stand"] = info["fetched"][:10]
@@ -78,9 +80,13 @@ def _cities(sources, stats, previous, get):
             stats[key] = len(data)
         else:
             stats[name] = len(data)
+        if name == "hamburg" and data:
+            info["quellstand"] = data[0]["ts"]
         if name == "hamburg" and not data:
             archive = sources.store("hamburg_archiv", lambda: cities.hamburg_archive(get, stamp(sources.now)),
-                                    cities.HH_CATALOG, metadata={"rolle": "Standorte ohne Preis"})
+                                    cities.HH_CATALOG, baseline=120, metadata={"rolle": "Standorte ohne Preis"})
+            if archive:
+                sources.status["hamburg_archiv"].update(url=archive[0]["archiv"], quellstand=archive[0]["ts"])
             stats["hamburg_archiv"] = len(archive)
             rows.extend(archive)
     stats["koeln_osm_priced"] = 0
@@ -96,6 +102,7 @@ def _stats(records, stats):
     stats["mb_dup"] = sum(bool(r.get("nur_details")) for r in mb)
     stats["mb_errors"] = sum(info["status"] != "ok" for name, info in stats.get("sources", {}).items()
                              if name.startswith("parkapi:"))
+    stats["historische_standorte"] = sum(info.get("archiv_count", 0) for info in stats.get("sources", {}).values())
     stats["hamburg_priced"] = sum(bool(r.get("c") or r.get("t")) for r in records if r["src"] == "hamburg")
     stats.setdefault("berlin_zone_sides", 0)
     stats["koeln_freitickets"] = sum("freiticket" in row for row in records if row["src"] == "koeln")
@@ -115,13 +122,13 @@ def _assemble(records, stats, grid, zones, spots, data, rules, now, out):
     return generation
 
 
-def build(out, prev, osm_loader, *, now, get=fetch, retry=False):
+def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
     """Der Loader liefert einen frisch geprüften OSM-Auszug und seine Kennzahlen."""
     out, prev = Path(out), Path(prev)
     if out.exists() and any(out.iterdir()):
         raise ValueError("Ausgabeverzeichnis muss leer sein")
     old = json.loads((prev / "stats.json").read_bytes())
-    sources = Sources(prev, out, now, old, retry=retry)
+    sources = Sources(prev, out, now, old, retry=retry, clock=clock)
     stats = defaultdict(int)
     if retry and "osm" in sources.previous:
         osm = sources.store("osm", None, OSM_URL, reuse=True)
@@ -146,6 +153,7 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False):
     grid = _holidays(sources, old, get)
     extras, zones = _cities(sources, stats, old, get)
     mb, spots = parkapi(sources, get, stats)
+    extras.extend(heidelberg.collect(sources, get, mb, stats))
     rules = mapping.operator_rules(sources, get, data)
     stats["sources"] = sources.status
     stats["retry"] = sources.retry()
@@ -156,6 +164,8 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False):
         info = sources.status[name]
         reason = "Preisblatt geändert" if info.get("abweichung") else info.get("error", info["status"])
         print(f"::warning::{name} ({info['status']}): {reason}")
+    if stats["heidelberg_konflikte"]:
+        print(f"::warning::Heidelberg: {stats['heidelberg_konflikte']} widersprüchliche Preistabellen gesperrt")
     return generation
 
 
@@ -179,7 +189,11 @@ def refresh(argv):
     args.add_argument("--previous", required=True, type=Path)
     args.add_argument("--retry", action="store_true")
     options = args.parse_args(argv)
-    build(options.out, options.previous, _download_osm, now=datetime.now(timezone.utc), retry=options.retry)
+
+    def utc_now():
+        return datetime.now(timezone.utc)
+
+    build(options.out, options.previous, _download_osm, now=utc_now(), retry=options.retry, clock=utc_now)
 
 
 def build_local(parking, out, streets):

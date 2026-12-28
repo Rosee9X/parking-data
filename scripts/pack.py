@@ -184,12 +184,23 @@ def validate(out):
     checksums = (out / "checksums.json.gz").read_bytes()
     if manifest["format"] != 2 or digest(checksums) != manifest["generation"]:
         raise ValueError("Ungültiges Manifest")
-    if json.loads(gzip.decompress(checksums)) != _file_index(out):
+    files = json.loads(gzip.decompress(checksums))
+    if files != _file_index(out):
         raise ValueError("Veröffentlichungspaket unvollständig oder verändert")
     stats = json.loads((out / "stats.json").read_bytes())
     if stats["built"] != manifest["built"] or stats["overflow"] != manifest["pages"]:
         raise ValueError("Stand von Manifest und Statistik weicht ab")
     validate_holidays(json.loads((out / "holidays.json").read_bytes()))
+    for name, info in stats.get("sources", {}).items():
+        if "archiv" in info:
+            path = info["archiv"]
+            if path != f"details/archiv/{name.split(':')[-1]}.json.gz" or path not in files:
+                raise ValueError("Unzulässiger Archivpfad")
+            rows = json.loads(gzip.decompress((out / path).read_bytes()))
+            if len(rows) != info["archiv_count"] or any(
+                    row["src"] != name or not row["ts"] or {"f", "fc", "c", "cc", "t", "profil"} & row.keys()
+                    for row in rows):
+                raise ValueError("Ungültige historische Standortdaten")
     ids, compact = _validate_tiles(out, stats)
     details = set()
     for file in (out / "details").glob("[0-9]*.json.gz"):

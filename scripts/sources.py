@@ -17,11 +17,12 @@ from zipfile import BadZipFile
 from pyproj.exceptions import ProjError
 from shapely.errors import GEOSException
 
-from . import mobidata
-from .common import encode, parse_stamp, stamp
+from . import mobidata, pack
+from .common import encode, parse_stamp, point, stamp
 from .tariffs import BERLIN
 
 PARKAPI = "https://api.mobidata-bw.de/park-api/api/public/v3/"
+SURVEYS = {"heidelberg_easypark": 7969, "heidelberg_disabled": 192}
 MAX_AGE_DAYS = 21
 MAX_RESPONSE = 96 * 1024 * 1024
 SOURCE_ERRORS = (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError,
@@ -111,6 +112,16 @@ def _counts(rows):
     return result
 
 
+def _checked(rows, name, old, baseline):
+    counts = _counts(rows)
+    check_count(name, counts["count"], old.get("count") or baseline)
+    for key in ("c", "fc", "mc", "t"):
+        if old.get(key, 0) >= 20:
+            check_count(f"{name}/{key}", counts[key], old[key])
+    raw = gzip.compress(encode(rows), compresslevel=5, mtime=0)
+    return raw, {**counts, "sha256": hashlib.sha256(raw).hexdigest()}
+
+
 def _snapshot(directory, name):
     if not re.fullmatch(r"[a-zA-Z0-9._:-]+", name):
         raise ValueError("Ungültiger Quellenname")
@@ -129,17 +140,18 @@ def _read(directory, name, previous):
 
 class Sources:
     """Letzter guter Stand mit unveränderter Herkunft. Alter in deutschen Kalendertagen."""
-    def __init__(self, prev, out, now, previous, *, retry=False):
+    def __init__(self, prev, out, now, previous, *, retry=False, clock=None):
         self.prev, self.out, self.now = Path(prev), Path(out), now
+        self.clock = clock or (lambda: now)
         self.date = now.astimezone(BERLIN).date()
         self.previous = previous.get("sources", {})
         self.retry_only = retry
         self.status = {}
         (self.out / "state").mkdir(parents=True, exist_ok=True)
 
-    def store(self, name, load, url, *, baseline=0, metadata=None, reuse=False, required=False):
+    def store(self, name, load, url, *, baseline=0, metadata=None, reuse=False, required=False, initial=None):
         old = self.previous.get(name, {})
-        info = {"url": url, "checked": stamp(self.now), "status": "ok"}
+        info = {"url": url, "checked": stamp(self.clock()), "status": "ok"}
         if metadata:
             info.update(metadata)
         self.status[name] = info
@@ -150,13 +162,8 @@ class Sources:
             return rows
         try:
             rows = load()
-            counts = _counts(rows)
-            check_count(name, counts["count"], old.get("count", baseline))
-            for key in ("c", "fc", "mc", "t"):
-                if old.get(key, 0) >= 20:
-                    check_count(f"{name}/{key}", counts[key], old[key])
-            raw = gzip.compress(encode(rows), compresslevel=5, mtime=0)
-            info.update(counts, fetched=stamp(self.now), sha256=hashlib.sha256(raw).hexdigest())
+            raw, counts = _checked(rows, name, old, baseline)
+            info.update(counts, fetched=stamp(self.clock()))
         except SOURCE_ERRORS as error:
             if required:
                 raise
@@ -168,6 +175,8 @@ class Sources:
                 age = (self.date - parse_stamp(old["last_good"]).astimezone(BERLIN).date()).days
                 info.update(status="abgelaufen", last_good=old["last_good"], age_days=age)
                 return []
+            if initial and not old.get("fetched"):
+                return self._initial(name, initial, info, baseline)
             if not old.get("fetched"):
                 return []
             fetched = parse_stamp(old["fetched"]).astimezone(BERLIN).date()
@@ -183,9 +192,28 @@ class Sources:
             info.update({k: old[k] for k in ("count", "c", "t", "fc", "mc", "fetched", "sha256")})
             info.update(status="ersatz", age_days=age)
             info["url"] = old["url"]
-            for key in ("lizenz", "lizenz_url", "urheber", "quellstand", "anbieter", "link"):
+            for key in ("lizenz", "lizenz_url", "urheber", "quellstand", "anbieter", "link", "startbestand"):
                 if key in old:
                     info[key] = old[key]
+        _snapshot(self.out, name).write_bytes(raw)
+        return rows
+
+    def _initial(self, name, initial, info, baseline):
+        """Nur beim Ausfall ohne Vorgänger. Der echte Abrufzeitpunkt bleibt auch bei Wiederholungen erhalten."""
+        try:
+            rows, fetched = initial()
+            captured = parse_stamp(fetched)
+            age = (self.date - captured.astimezone(BERLIN).date()).days
+            if captured > self.clock():
+                raise ValueError("Startbestand aus der Zukunft")
+            if age > MAX_AGE_DAYS:
+                info.update(status="abgelaufen", last_good=fetched, age_days=age)
+                return []
+            raw, counts = _checked(rows, name, {}, baseline)
+        except SOURCE_ERRORS as error:
+            info["error"] += f" / Startbestand: {error}"
+            return []
+        info.update(counts, status="ersatz", fetched=fetched, age_days=age, startbestand=True)
         _snapshot(self.out, name).write_bytes(raw)
         return rows
 
@@ -243,6 +271,42 @@ def _sites(group, provider, spots):
     return rows
 
 
+def _archive_survey(sources, name, uid, group, *, spots):
+    """Ein ausgefallener Anbieter kann noch historische Geometrien liefern. Nie für die Kacheln verwenden."""
+    info = sources.status[name]
+    rows = []
+    try:
+        for item in group:
+            mobidata.validate_site(item, spot=spots)
+            lat, lon = item["lat"], item["lon"]
+            if not (49.3 <= lat <= 49.5 and 8.55 <= lon <= 8.82) or item["type"] != "ON_STREET":
+                raise ValueError("Unerwartete Heidelberger Erhebung")
+            row = {**point(lat, lon), "id": f"{name}:{item['original_uid']}", "src": name,
+                   "ts": item["static_data_updated_at"]}
+            for key, label in (("name", "n"), ("address", "adresse")):
+                if item.get(key):
+                    row[label] = item[key]
+            if spots:
+                if not any(r["type"] == "DISABLED" for r in item["restrictions"]):
+                    raise ValueError("Keine Kennzeichnung als Behindertenparkplatz")
+                row["art"] = "Behindertenparkplatz"
+            else:
+                line = item["geojson"]
+                if (line["type"] != "LineString" or len(line["coordinates"]) < 2
+                        or any(not (49.3 <= y <= 49.5 and 8.55 <= x <= 8.82) for x, y in line["coordinates"])):
+                    raise ValueError("Fehlender Straßenverlauf")
+                row.update(linie=line["coordinates"], seite=item["side"], ausrichtung=item.get("orientation"))
+            rows.append(row)
+        count = _counts(rows)["count"]
+        check_count(name, count, sources.previous.get(name, {}).get("archiv_count", SURVEYS[uid]))
+    except SOURCE_ERRORS as error:
+        info["archiv_error"] = str(error)[:220]
+        return
+    path = f"details/archiv/{uid}.json.gz"
+    pack.write_gzip(sources.out / path, sorted(rows, key=lambda row: row["id"]))
+    info.update(archiv=path, archiv_count=count)
+
+
 def parkapi(sources, fetch, stats):
     """Eine fehlende Seite betrifft die ganze API-Antwort. Anbieterfehler bleiben je Anbieter isoliert."""
     result = {"parkapi": [], "spots": []}
@@ -273,6 +337,8 @@ def parkapi(sources, fetch, stats):
                 metadata.update(_provider(provider))
             rows = sources.store(name, lambda: _sites(group, provider, key == "spots"), PARKAPI + endpoint,
                                  metadata=metadata)
+            if not rows and provider and provider["static_status"] == "FAILED" and uid in SURVEYS and group:
+                _archive_survey(sources, name, uid, group, spots=key == "spots")
             result[key].extend(rows)
         if not groups and not expected:
             sources.status[key] = {"url": PARKAPI + endpoint, "status": "fehlend", "count": 0}

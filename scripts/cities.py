@@ -5,6 +5,7 @@ import json
 import re
 import zipfile
 from datetime import datetime
+from pathlib import Path
 from xml.etree import ElementTree
 
 from pyproj import Transformer
@@ -12,14 +13,16 @@ from shapely import LineString, STRtree
 from shapely.geometry import shape
 from shapely.ops import transform
 
-from .common import cents, charge, classify, point
+from .common import cents, charge, classify, parse_stamp, point
 from .hours import de_hours
 from .tariffs import tariff_text
 
 HH_URL = ("https://geodienste.hamburg.de/wfs_parkhaeuser?service=WFS&version=1.1.0&request=GetFeature"
           "&typeName=de.hh.up:parkhaeuser&outputFormat=application/geo%2Bjson&srsName=EPSG:4326")
 HH_HITS = HH_URL.split("&outputFormat")[0] + "&resultType=hits"
-HH_CATALOG = "https://data.gov.de/suche/daten/parkhauser-hamburg41c74"
+HH_START = Path(__file__).with_name("hamburg-2026-12-28.json")
+HH_CATALOG = "https://suche.transparenz.hamburg.de/dataset/parkhaeuser-hamburg17"
+HH_ARCHIVE = "https://archiv.transparenz.hamburg.de/hmbtgarchive/HMDK/parkhaeuser_json_255591_snap_7.zip"
 BE_URL = ("https://gdi.berlin.de/services/wfs/parkraumbewirtschaftung?service=WFS&version=2.0.0&request=GetFeature"
           "&typeNames=parkraumbewirtschaftung:parkzonen&outputFormat=application/json&srsName=EPSG:4326")
 KOELN = "https://offenedaten-koeln.de/dataset/parkscheinautomaten-koeln"
@@ -104,15 +107,26 @@ def hamburg(fetch, now):
     hits = ElementTree.fromstring(fetch(HH_HITS))
     count = int(hits.attrib["numberOfFeatures"])
     data = json.loads(fetch(HH_URL))
+    return _hamburg_rows(_features(data, count), hits.attrib["timeStamp"])
+
+
+def hamburg_start():
+    """Geprüfter WFS-Stand für die erste Übernahme, ohne temporäre Belegungsdaten."""
+    data = json.loads(HH_START.read_bytes())
+    return _hamburg_rows(_features(data), data["timeStamp"]), data["timeStamp"]
+
+
+def _hamburg_rows(features, timestamp):
+    parse_stamp(timestamp)
     rows = []
-    for f in _features(data, count):
+    for f in features:
         p = f["properties"]
         name, price = p["name"], p.get("preise")
         if not name or not isinstance(p["art"], str):
             raise ValueError("Ungültiger Hamburger Eintrag")
         x, y = _xy(f, "Hamburg")
         kind = {"Parkhaus": "multi-storey", "Parkplatz": "surface", "Tiefgarage": "underground"}[p["art"]]
-        row = {**point(y, x), "id": "hamburg:" + f["id"], "src": "hamburg", "ts": hits.attrib["timeStamp"],
+        row = {**point(y, x), "id": "hamburg:" + f["id"], "src": "hamburg", "ts": timestamp,
                "n": name, "k": kind, "daten": p}
         if p.get("stellplaetze_gesamt"):
             row["cap"] = p["stellplaetze_gesamt"]
@@ -144,12 +158,16 @@ def hamburg(fetch, now):
 
 def hamburg_archive(fetch, now):
     """Der amtliche Archivstand belegt nur Standorte. Keine alten Preise oder Belegungswerte übernehmen."""
-    catalog = fetch(HH_CATALOG).decode("utf-8")
-    urls = set(re.findall(r"https://archiv\.transparenz\.hamburg\.de/hmbtgarchive/HMDK/"
-                          r"parkhaeuser_json_\d+_snap_\d+\.zip", catalog))
-    if len(urls) != 1:
-        raise ValueError("Kein eindeutiges Hamburger Archiv")
-    url = urls.pop()
+    try:
+        catalog = fetch(HH_CATALOG).decode("utf-8")
+    except OSError:
+        url = HH_ARCHIVE
+    else:
+        urls = set(re.findall(r"https://archiv\.transparenz\.hamburg\.de/hmbtgarchive/HMDK/"
+                              r"parkhaeuser_json_\d+_snap_\d+\.zip", catalog))
+        if len(urls) != 1:
+            raise ValueError("Kein eindeutiges Hamburger Archiv")
+        url = urls.pop()
     with zipfile.ZipFile(io.BytesIO(fetch(url))) as archive:
         info = archive.getinfo("de_hh_up_parkhaeuser_EPSG_4326.json")
         if info.file_size > 5_000_000:

@@ -279,6 +279,16 @@ def quote_record(row, start, end, *, holiday=None, ticket=None):
                 return None
         if "profil" in row:
             return quote(row["profil"], start, end)
+        if "preisstaffeln" in row and row.get("t"):
+            # Der städtische Kalender nennt konkrete Parkdauern, aber keine Rundung zwischen den Stufen.
+            start, end = start.astimezone(BERLIN), end.astimezone(BERLIN)
+            for rule in row["preisstaffeln"].values():
+                if "zeit" in rule and not _window(start, end, rule["zeit"]):
+                    continue
+                if "zeit" not in rule and start.date() != end.date():
+                    continue
+                return next((amount for minutes, amount in rule["stufen"] if seconds == minutes * 60), None)
+            return None
         if "fc" in row:
             spec = re.fullmatch(r"yes @ \((.+)\)", row["fc"])
             if not spec or not covers(spec[1], start, end, public_holiday=holiday):

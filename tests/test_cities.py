@@ -58,6 +58,23 @@ class CityTests(unittest.TestCase):
         self.assertEqual(result["layer"], "u")
         self.assertEqual(result["preisstatus"], "Unbekannt")
         self.assertFalse({"f", "c", "t", "rt"} & result.keys())
+        files[cities.HH_ARCHIVE] = files.pop(url)
+
+        def direct(url):
+            if url == cities.HH_CATALOG:
+                raise TimeoutError("offline")
+            return files[url]
+
+        self.assertEqual(cities.hamburg_archive(direct, NOW)[0]["archiv"], cities.HH_ARCHIVE)
+
+    def test_hamburg_start_has_original_timestamp_and_no_occupancy(self):
+        rows, fetched = cities.hamburg_start()
+        self.assertEqual(fetched, "2026-12-28T11:30:51Z")
+        self.assertEqual(len(rows), 133)
+        self.assertTrue(all(r["ts"] == fetched for r in rows))
+        self.assertTrue(all(not {"frei", "auslastung", "received", "status", "situation", "gesamt"} & r["daten"].keys()
+                            for r in rows))
+        self.assertIn("hamburg:DE.HH.UP_PARKHAEUSER_10002", {r["id"] for r in rows})
 
     def test_berlin_polygon_holes_dates_and_mixed_prices(self):
         ring = [[13.38, 52.51], [13.41, 52.51], [13.41, 52.53], [13.38, 52.53], [13.38, 52.51]]
