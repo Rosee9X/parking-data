@@ -1,11 +1,13 @@
 import io
 import json
+import tempfile
 import unittest
 import zipfile
 from collections import defaultdict
 from datetime import datetime, timedelta
+from pathlib import Path
 
-from scripts import cities, tariffs
+from scripts import cities, municipal, sources, tariffs
 
 NOW = "2026-12-27T13:00:00Z"
 
@@ -150,6 +152,48 @@ class CityTests(unittest.TestCase):
         self.assertIn("60 minutes", rows[0]["mc"])
         p["gebuehren"] = "15 min = 1,50 €; 30 min = 4,00 €"
         self.assertIsNone(cities._ka_table(p))
+
+    def test_municipal_fee_document_and_zone_must_agree(self):
+        document = {"quelle": "https://example.org/quelle", "ts": NOW, "dokument_sha256": "1" * 64}
+        rastatt = {"gemeinde": "Rastatt", "tarifzone": "2", "gebuehren": "je. 30 Min = 0,40 Euro",
+                   "parkzeit": "Mo-Fr 9 bis 17 Uhr / Sa 9 bis 13 Uhr", "max_parkdauer": "3 Std.",
+                   "broetchentaste": "F"}
+        row = {"daten": rastatt, "f": "yes"}
+        municipal._apply(row, document)
+        self.assertIn("0,40 € je 30 Minuten", row["t"])
+        self.assertEqual(row["mindestdauer_min"], 15)
+        self.assertEqual(row["fc"], "yes @ (Mo-Fr 09:00-17:00; Sa 09:00-13:00; PH off)")
+        for change in ({"tarifzone": "1"}, {"gebuehren": "je. 30 Min = 0,60 Euro"},
+                       {"max_parkdauer": "2 Std."}, {"bemerkung": "Sonderregel"}):
+            disputed = {"daten": {**rastatt, **change}, "f": "yes"}
+            municipal._apply(disputed, document)
+            self.assertTrue({"c", "t"}.isdisjoint(disputed))
+            self.assertNotEqual(disputed.get("f"), "no")
+        ettlingen = {"gemeinde": "Ettlingen", "tarifzone": "0", "gebuehren": "je 30 min. = 1 Euro",
+                     "parkzeit": "Mo-Fr 8 bis 19, Sa 8 bis 13 Uhr", "max_parkdauer": "2 Std.", "broetchentaste": "F"}
+        row = {"daten": ettlingen, "f": "yes"}
+        municipal._apply(row, document)
+        self.assertEqual(row["c"], "0.50 EUR/15 minutes")
+        self.assertIn("120 minutes", row["mc"])
+
+    def test_changed_municipal_document_is_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = sources.Sources(tmp, Path(tmp) / "out", datetime.fromisoformat(NOW), {})
+            self.assertIsNone(municipal._document(src, lambda url: b"new", "Rastatt"))
+            self.assertEqual(src.status["satzung:rastatt"]["status"], "pruefen")
+
+    def test_station_hours_are_not_transferred_to_neighbours(self):
+        raw = ("Bahnhof, Burkhardt+Weber-Straße 6 (Parkhaus) Burkhardt+Weber-Straße 6 72760 Reutlingen "
+               "Öffnungszeiten: Montag-Samstag 7:00-21:00 Uhr Sonntag geschlossen Zahlungsmittel").encode()
+        operator = {"id": "parkapi:huefner:21", "h": "24/7", "t": "0,50 €", "f": "yes"}
+        neighbour = {"id": "parkapi:reutlingen:299", "n": "Burkhardt+Weber-Straße"}
+        with tempfile.TemporaryDirectory() as tmp:
+            src = sources.Sources(tmp, Path(tmp) / "out", datetime.fromisoformat(NOW), {})
+            municipal.station(src, lambda url: raw, [operator, neighbour], defaultdict(int))
+        self.assertEqual(operator["stadt"]["h"], "Mo-Sa 07:00-21:00")
+        self.assertEqual(operator["preisstatus"], "Konflikt")
+        self.assertTrue({"c", "t", "f", "h"}.isdisjoint(operator))
+        self.assertTrue({"c", "t", "f", "h"}.isdisjoint(neighbour))
 
     def test_bielefeld_access_and_formerly_public(self):
         raw = ("WKT;gid;bez;typ;oeffi;kundenp;gebuehren;zufahrt;kapazitaet\n"

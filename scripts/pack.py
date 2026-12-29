@@ -115,6 +115,7 @@ def _file_index(out):
 def write(out, records, stats, holidays, zones, spots, now):
     """Ein frisches Ausgabeverzeichnis pro Lauf. Erst das fertige Paket erhält ein Manifest."""
     out = Path(out)
+    stats["preispruefung"] = 2
     _write_tiles(out, records, stats)
     write_json(out / "holidays.json", holidays)
     write_gzip(out / "details" / "zonen.json.gz", sorted(zones, key=lambda r: r["id"]))
@@ -171,6 +172,8 @@ def _validate_tiles(out, stats):
                         ids.add(row["id"])
                     if row.get("f") == "no" and any(k in row for k in ("fc", "c", "cc", "t", "q", "fq")):
                         raise ValueError(f"Gratis-Konflikt in {path}")
+                    if stats.get("preispruefung", 1) >= 2 and row.get("q") and any(k in row for k in ("c", "t")):
+                        raise ValueError(f"Preis trotz unklarer Nutzung in {path}")
                     if layer == "u" and any(k in row for k in ("f", "fc", "c", "cc", "t")):
                         raise ValueError(f"Gebührenangaben in u/ bei {path}")
     if counts["tiles"] != stats["records"] or counts["u"] != stats["u_records"]:

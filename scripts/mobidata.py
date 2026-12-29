@@ -30,6 +30,7 @@ PRIVATE = re.compile(r"privat|nur[_ ]bewohner|nur (?:für )?(?:Anlieger|Besitzer
                      r"Anwohnerparken|Bewohnerparken|Parkausweis|Kundenpark|Parkverbot|Halteverbot|Ladezone|"
                      r"reserviert|Baustelle|geschlossen|Bahnticket|nur mit (?:[A-Z]+-)?Ticket|nur für E-|"
                      r"nur während des Ladevorgangs|elektrofahrzeuge während|Car.?sharing|Taxi\b", re.I)
+SIMPLE_CAP = re.compile(r"1 Std\.: (\d+(?:,\d{1,2})?) ?€; 24 Std\.: max\. (\d+(?:,\d{1,2})?) ?€")
 
 
 def iso_min(value):
@@ -46,7 +47,33 @@ def charge_from(text):
     if not m:
         return None
     minutes = int(m[2] or 1) * (1 if m[3].lower().startswith("min") else 60)
+    if not 0 < minutes <= 1440 or not 0 < cents(m[1]) <= 100_000:
+        return None
     return charge(cents(m[1]), minutes)
+
+
+def _opening(row, site):
+    hours = (site.get("opening_hours") or "").strip()
+    if not hours:
+        return
+    if hours in ("24/7", "Mo-Su 00:00-24:00", "Mo-Su 00:00-24:00; PH 00:00-24:00"):
+        row["h"] = "24/7"
+        return
+    # Die ParkAPI trennt Wochenabschnitte teils durch Kommas.
+    hours = re.sub(r",\s+(?=(?:Mo|Tu|We|Th|Fr|Sa|Su)\b)", "; ", hours)
+    if re.fullmatch(r"Mo-Fr [0-9:\-]+; Sa off; Su off(?:; PH off)?", hours):
+        hours = hours.replace("; Sa off; Su off", "")
+    if re.fullmatch(r"Mo-Sa [0-9:\-]+; Su off(?:; PH off)?", hours):
+        hours = hours.replace("; Su off", "")
+    if re.fullmatch(r"Mo-Sa [0-9:\-]+; Su,PH [0-9:\-]+", hours):
+        row["h"] = hours
+        return
+    spec = de_hours(hours)
+    if spec:
+        row["h"] = spec
+    else:
+        row["q"] = 1
+        row["hinweis"] = "Öffnungszeiten nur im Quelltext"
 
 
 def _restrictions(row, site, uid):
@@ -122,7 +149,7 @@ def _charge(uid, desc, fee):
 def _fees(row, site, uid, desc, fee):
     text = " ".join((desc, fee)).strip()
     has_fee = site.get("has_fee")
-    explicit_free = bool(FREE.fullmatch(text))
+    explicit_free = bool(FREE.fullmatch(text) or desc == fee and FREE.fullmatch(fee))
     paid = bool(PAID.search(text))
     if (explicit_free and has_fee is True) or (paid and has_fee is False and uid != "heidelberg_easypark"):
         conflict(row, "ParkAPI has_fee widerspricht dem Gebührentext")
@@ -135,8 +162,12 @@ def _fees(row, site, uid, desc, fee):
             row.pop("f")
         if price := _charge(uid, desc, fee):
             row["c"] = price
-        elif fee and re.fullmatch(r"1 Std\.: \d+(?:,\d{1,2})? ?€; 24 Std\.: max\. \d+(?:,\d{1,2})? ?€", fee):
-            row["t"] = fee
+        elif match := SIMPLE_CAP.fullmatch(fee):
+            first, cap = map(cents, match.groups())
+            if not 0 < first <= cap:
+                conflict(row, "Erste Stunde und 24-Stunden-Grenze widersprechen sich")
+            elif not desc:
+                row["t"] = fee
     elif explicit_free or (has_fee is False and uid not in SURVEY and not text):
         row["f"] = "no"
 
@@ -180,8 +211,7 @@ def convert(site, uid):
         row["cap"] = site["capacity"]
     if not _restrictions(row, site, uid):
         return None
-    if site.get("opening_hours") and site["opening_hours"] != "24/7":
-        row["h"] = site["opening_hours"]
+    _opening(row, site)
     if set(site.get("park_and_ride_type") or []) & {"TRAIN", "YES"}:
         row["pr"] = 1
     if site.get("has_realtime_data"):
@@ -190,6 +220,10 @@ def convert(site, uid):
         return None
     if PRIVATE.search(text) or PRIVATE.search(name) or "Frei für Parkausweis" in text:
         row["q"] = 1
+    if site.get("type") not in KIND or site.get("realtime_opening_status") == "CLOSED":
+        row["q"] = 1
+    if re.search(r"\b(?:in Sanierung|vorübergehend geschlossen|gesperrt)\b", name, re.I):
+        row.update(q=1, nur_details=True)
     if kind == "street_side" and re.search(r"elektro|ladevorgang|behinderten|car.?sharing|taxi", text, re.I):
         row["q"] = 1
     if "ab 20 Uhr nur Bewohnerparken" in desc:
@@ -205,6 +239,20 @@ def convert(site, uid):
                 row["osm_ref"] = "osm:" + match[1]
     _fees(row, site, uid, desc, fee)
     _limits(row, uid, desc, fee)
+    if uid == "radolfzell" and not row.get("q") and row.get("fc"):
+        # Diese Angaben beschreiben getrennte Tickets. Der Stundenpreis ist kein Tagesmaximum.
+        match = re.fullmatch(r"(\d+,\d\d)€ / 1h; (\d+,\d\d)€ / Tag"
+                             r"(?:; (\d+)€ / Woche; (\d+)€ / Monat)?; Gebührenpflicht gilt (.+)", fee)
+        if match and desc in ("Parkschein (Dauerparken)", "Parkschein (24h)") and de_hours(match[5]):
+            amounts = [(v, unit) for v, unit in zip(match.groups()[:4], ("Stunde", "Tag", "Woche", "Monat")) if v]
+            if all(cents(value) > 0 for value, _ in amounts):
+                row["t"] = "; ".join(f"{value} € pro {unit}" for value, unit in amounts)
+    if row.get("q"):
+        for key in ("c", "t"):
+            row.pop(key, None)
+    if row.get("c") or row.get("t") or row.get("f") == "no" or row.get("fc"):
+        row["preisquelle"] = f"https://api.mobidata-bw.de/park-api/api/public/v3/parking-sites/{site['id']}"
+        row["preisstand"] = site["static_data_updated_at"]
     if uid == "freiburg_scanner":
         row["q"] = 1
         row["layer"] = "u"

@@ -83,6 +83,7 @@ class HeidelbergTests(unittest.TestCase):
                 parse(site(**change))
         row = parse(site(hasOpen24Hours=False, openingHours="06:00", closingHours="22:00"))
         self.assertEqual(row["h"], "Mo-Su 06:00-22:00")
+        self.assertEqual(parse(site())["h"], "24/7")
         start = datetime(2026, 12, 28, 23, tzinfo=tariffs.BERLIN)
         self.assertIsNone(tariffs.quote_record(row, start, start + timedelta(hours=1)))
 

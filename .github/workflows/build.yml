@@ -75,6 +75,16 @@ jobs:
           print(f"**{s['built']}** · {s['records']} + {s['u_records']} Widget-Zeilen")
           print(f"Größte Kachel {s['largest_tile_bytes']} Bytes · Zusatzseiten {len(s['overflow'])}")
           print(f"Gesperrte Zuordnungen {s.get('tarif_gesperrt', 0)} · Radiuskonflikte {s.get('radius_gesperrt', 0)}")
+          print(f"PBW · {s['pbw']} Angebote · {s['pbw_preise']} bestätigte Tariftexte · {s['pbw_gesperrt']} gesperrt")
+          print(f"Ulm · {s['ulm']} Anlagen · {s['ulm_belegung']} aktuelle Meldungen · {s['ulm_konflikte']} Konflikte")
+          print(f"Hüfner · {s['huefner_preise']} Tariftexte · Konstanz · {s['konstanz_geprueft']} geprüfte Anlagen")
+          print(f"Ettlingen · {s['ettlingen_preise']} Automaten · Rastatt · {s['rastatt_preise']} Automaten mit Preis")
+          print(f"Tarifänderungen auf main · {len(s.get('tarif_updates', []))} · "
+                f"gesperrte Radien {len(s.get('tarif_sperren', []))}")
+          if "bw" in s:
+              bw = s["bw"]["gesamt"]
+              print(f"Baden-Württemberg · {bw['eintraege']} Einträge · {bw['mit_preis']} mit Preis · "
+                    f"{bw['mit_oeffnungszeiten']} mit Öffnungszeiten · {bw['konflikte']} Konflikte")
           print()
           print("| Quelle | Status | Datensätze | Letzter Abruf |")
           print("|---|---|---:|---|")

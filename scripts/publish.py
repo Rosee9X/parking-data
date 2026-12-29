@@ -9,11 +9,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import pack
+from . import pack, prices
 from .common import parse_stamp
 from .tariffs import BERLIN
 
 REF = "refs/heads/data"
+MAIN = "refs/heads/main"
 
 
 def git(repo, *args, worktree=None):
@@ -75,6 +76,19 @@ def _history(repo, current):
     return parent
 
 
+def _price_commit(repo, directory, stats, main):
+    """Ein zusätzlicher Commit darf ausschließlich die geprüfte Tarifdatei enthalten."""
+    content = prices.rebuild(repo / "tarife.json", directory, stats)
+    with TemporaryDirectory() as work:
+        (Path(work) / "tarife.json").write_bytes(content)
+        git(repo, "read-tree", main, worktree=work)
+        git(repo, "add", "--", "tarife.json", worktree=work)
+        tree = git(repo, "write-tree", worktree=work)
+    if git(repo, "diff", "--name-only", main, tree) != "tarife.json":
+        raise ValueError("Unerwartete Änderung auf main")
+    return git(repo, "commit-tree", tree, "-p", main, "-m", "Betreibertarife automatisch abgeglichen")
+
+
 def publish(repo, directory, expected, *, main=None, rollback=False):
     """Der Lease verhindert, dass ein überholter Lauf einen neueren Stand überschreibt."""
     if not re.fullmatch(r"[a-f0-9]{40}", expected):
@@ -82,7 +96,7 @@ def publish(repo, directory, expected, *, main=None, rollback=False):
     head = previous(repo)
     if head != expected:
         raise ValueError("data wurde während des Builds geändert")
-    if main and git(repo, "ls-remote", "origin", "refs/heads/main").split()[0] != main:
+    if main and git(repo, "ls-remote", "origin", MAIN).split()[0] != main:
         raise ValueError("main wurde während des Builds geändert")
     if rollback:
         prior = git(repo, "rev-parse", head + "^")
@@ -93,15 +107,31 @@ def publish(repo, directory, expected, *, main=None, rollback=False):
         raise ValueError("Lokaler oder unvollständiger Build")
     git(repo, "config", "user.name", "github-actions[bot]")
     git(repo, "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+    updated = None
+    if main and rollback and stats.get("build_info", {}).get("tarife_sha256") != pack.digest(
+            (repo / "tarife.json").read_bytes()):
+        raise ValueError("Rollback mit abweichenden Widget-Tarifen gesperrt")
+    if (stats.get("tarif_updates") or stats.get("tarif_sperren")) and not rollback:
+        if not main or git(repo, "rev-parse", "HEAD") != main:
+            raise ValueError("Fehlende oder geänderte Tarifbasis")
+        updated = _price_commit(repo, directory, stats, main)
     git(repo, "read-tree", "--empty", worktree=directory)
     git(repo, "add", "-f", "-A", "--", ".", worktree=directory)
     tree = git(repo, "write-tree", worktree=directory)
     parents = _history(repo, head)
     message = ("Rollback" if rollback else "Parkplatz-Kacheln") + " " + stats["built"] + " " + generation[:12]
     commit = git(repo, "commit-tree", tree, *parents, "-m", message)
-    git(repo, "push", "--force-with-lease=" + REF + ":" + expected, "origin", commit + ":" + REF)
+    refs = [commit + ":" + REF]
+    if updated:
+        refs.append(updated + ":" + MAIN)
+    git(repo, "push", "--atomic", "--force-with-lease=" + REF + ":" + expected, "origin", *refs)
     if git(repo, "ls-remote", "origin", REF).split()[0] != commit:
         raise ValueError("Veröffentlichung konnte nicht bestätigt werden")
+    if updated:
+        if git(repo, "ls-remote", "origin", MAIN).split()[0] != updated:
+            raise ValueError("Tarifaktualisierung konnte nicht bestätigt werden")
+        print(f"main {updated} mit {len(stats['tarif_updates'])} Preisänderungen und "
+              f"{len(stats['tarif_sperren'])} gesperrten Radien")
     return commit
 
 

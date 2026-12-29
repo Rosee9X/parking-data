@@ -61,6 +61,17 @@ class SourceTests(unittest.TestCase):
             pipeline._osm_guard(data, {})
         with self.assertRaises(ValueError):
             pipeline._osm_guard({**data, "parking": 80}, data)
+        with self.assertRaises(ValueError):
+            pipeline._osm_guard({**data, "charge": 84}, {**data, "charge": 100})
+
+    def test_bw_stats_use_geometry_and_count_only_published_rows(self):
+        from shapely import box
+        outline = box(9, 48, 9.5, 48.8).__geo_interface__
+        row = {"src": "osm", "a": 48.5, "o": 9.2, "h": "24/7", "c": "2 EUR/hour", "preisstatus": "Tarif"}
+        data = pipeline._bw_stats([row, {**row, "nur_details": True}, {**row, "o": 9.6}], outline)
+        self.assertEqual(data["gesamt"]["eintraege"], 1)
+        self.assertEqual(data["gesamt"]["mit_preis"], 1)
+        self.assertEqual(data["gesamt"]["mit_oeffnungszeiten"], 1)
 
     def test_one_provider_fails_without_losing_fresh_changes(self):
         def fake(status, missing=False):

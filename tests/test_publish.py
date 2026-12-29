@@ -69,6 +69,11 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pack.validate(path)
 
+    def test_new_package_rejects_price_for_uncertain_access(self):
+        path = self.package("uncertain", [record("osm:node/9", q=1, c="2 EUR/hour")])
+        with self.assertRaises(ValueError):
+            pack.validate(path)
+
     def test_invalid_fees_and_missing_holiday_cells(self):
         bad = record("osm:node/7")
         bad.update(f="no", c="1 EUR/hour")

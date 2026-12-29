@@ -20,12 +20,14 @@ class TariffTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.data = tariffs.load()
-        cls.profiles = cls.data["profile"]
+        # Die Berechnungsbeispiele bleiben stabil, wenn ein Betreiber seine Beträge ändert.
+        cls.profiles = json.loads((Path(__file__).parent / "fixtures" / "profile_2026.json").read_text())
 
     def test_widget_contract(self):
         names = {e["name"] for e in self.data["tarife"]}
-        self.assertEqual(names, {"Parkhaus Stadtmitte Reutlingen", "Waiblingen Schwanen", "Waiblingen Hallenbad",
-                                 "Mannheim N1/N2 Stadthaus", "Mannheim M4a"})
+        blocked = {e["name"] for e in self.data["nur_id"] if e.get("radius_gesperrt")}
+        self.assertEqual(names | blocked, {"Parkhaus Stadtmitte Reutlingen", "Waiblingen Schwanen", "Waiblingen Hallenbad",
+                                          "Mannheim N1/N2 Stadthaus", "Mannheim M4a"})
         for entry in self.data["tarife"]:
             self.assertTrue({"name", "tarif", "lat", "lon", "quelle", "stand"} <= entry.keys())
         for entry in self.data["nur_id"] + self.data["gesperrt"]:
@@ -101,6 +103,18 @@ class TariffTests(unittest.TestCase):
         self.assertIsNone(price(p, start, 360, event=True, paid_at=at("2026-12-28T21:00")))
         self.assertIsNone(price(p, start, 360, event=True))
 
+    def test_mannheim_station_pricing_distinguishes_car_and_bus(self):
+        start = at("2026-12-28T11:00")
+        for key, amounts in {"p1": [0, 100, 250, 750, 950, 2150, 2300],
+                             "p2": [0, 100, 200, 600, 800, 1900, 2000],
+                             "p3": [50, 50, 200, 600, 730, 1160, 1220],
+                             "p4": [0, 0, 200, 600, 730, 1160, 1220]}.items():
+            self.assertEqual([price(self.profiles[key], start, minutes) for minutes in (15, 16, 60, 180, 181, 600, 601)], amounts)
+        for key, value in (("d5", 200), ("h6", 200), ("u2", 250)):
+            self.assertEqual(price(self.profiles[key], at("2026-12-28T22:00"), 240), value)
+        self.assertIsNone(price(self.profiles["u2"], start, 360))
+        self.assertEqual(price(self.profiles["parkhotel"], start, 661), 1800)
+
     def test_real_elapsed_seconds_across_dst(self):
         for day, expected in (("2027-03-28", 3600), ("2027-10-31", 10800)):
             start, end = at(day + "T01:30"), at(day + "T03:30")
@@ -168,7 +182,7 @@ class TariffTests(unittest.TestCase):
         self.assertEqual(tariffs.quote_record({"f": "no"}, start, end), 0)
 
     def test_operator_changed_price_and_unrecognized_terms(self):
-        entry = self.data["tarife"][0]
+        entry = next(e for e in self.data["tarife"] + self.data["nur_id"] if e["profil"] == "stadtmitte")
         source = ("Parkhaus Stadtmitte, Reutlingen Tagestarif je angefangene 15 Minuten, bis zur 1. Stunde 0,60 € "
                   "jede weitere angefangene Stunde 2,00 € Tageshöchstsatz maximaler Tarif pro Tag 12,00 € "
                   "Dauerparkplätze (Monatstarife)").encode()

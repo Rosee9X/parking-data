@@ -130,7 +130,9 @@ def _hamburg_rows(features, timestamp):
                "n": name, "k": kind, "daten": p}
         if p.get("stellplaetze_gesamt"):
             row["cap"] = p["stellplaetze_gesamt"]
-        if p.get("oeffnungszeit") and p["oeffnungszeit"] != "täglich 24 Stunden":
+        if p.get("oeffnungszeit") == "täglich 24 Stunden":
+            row["h"] = "24/7"
+        elif p.get("oeffnungszeit"):
             if spec := de_hours(p["oeffnungszeit"]):
                 row["h"] = spec
             else:
@@ -149,6 +151,11 @@ def _hamburg_rows(features, timestamp):
                 else:
                     unit, amount = profile["tag"]["weiter"]
                     row["c"] = charge(amount, unit)
+        if row.get("q"):
+            for key in ("t", "c", "profil"):
+                row.pop(key, None)
+        if row.get("c") or row.get("t") or row.get("f") == "no":
+            row.update(preisquelle=HH_URL, preisstand=timestamp)
         if row["id"] == "hamburg:DE.HH.UP_PARKHAEUSER_10002":
             row["hinweis"] = "WFS-Tarif weicht vom Betreiber ab"
         classify(row)
@@ -258,6 +265,7 @@ def koeln(fetch, now):
         if spec and amount and unit:
             row["fc"] = f"yes @ ({spec})"
             row["c"] = charge(cents(amount[1]), int(unit[1]))
+            row.update(preisquelle=url, preisstand=month)
             if p["hoehstparkdauer"].isdigit():
                 row["mc"] = f"{int(p['hoehstparkdauer']) * 60} minutes @ ({spec})"
         if p["15min_frei"] == "ja":
@@ -302,7 +310,9 @@ def karlsruhe(fetch, now):
                "k": "street_side", "n": "Straßenrand " + (p["standort"] or p["gemeinde"]), "daten": p}
         if p.get("stellplaetze"):
             row["cap"] = p["stellplaetze"]
-        if p.get("gebuehren"):
+        if "im Bau" in row["n"]:
+            row.update(q=1, nur_details=True)
+        elif p.get("gebuehren"):
             row["f"] = "yes"
             spec = de_hours((p.get("parkzeit") or "").split("; Tagespauschale")[0])
             price = _ka_table(p)
@@ -313,6 +323,7 @@ def karlsruhe(fetch, now):
                     row["mc"] = f"{int(match[1]) * 60} minutes @ ({spec})"
                 if p.get("max_parkdauer") == "24 h":
                     row["m"] = "1440 minutes"
+                row.update(preisquelle=KA_URL, preisstand=row["ts"])
             if "Tagespauschale" in p["gebuehren"]:
                 row["tagesticket"] = True
         classify(row)
@@ -385,7 +396,7 @@ def apply_zones(records, zones, stats):
             continue
         if row.get("f") != "yes" and not row.get("fc"):
             continue
-        row.update(c=zone["c"], fc=zone["fc"], preisquelle=zone["id"])
+        row.update(c=zone["c"], fc=zone["fc"], preisquelle=zone["id"], preisstand=zone["ts"])
         row.pop("f", None)
         classify(row)
         stats["berlin_zone_sides"] += 1

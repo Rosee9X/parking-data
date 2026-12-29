@@ -119,6 +119,35 @@ class OsmTests(unittest.TestCase):
         self.assertIn("cc", rows[0])
         self.assertNotIn("f", rows[0])
 
+    def test_separate_ticket_units_keep_original_scope(self):
+        items = ["10.30 EUR/14 hours", "0.40 EUR/15 minutes;6.00 EUR/day", "12 EUR/24h",
+                 "2 EUR; 4 EUR/day", "1 EUR/hour; kostenlos", "1 EUR/hour; 0 EUR/day"]
+        rows, _ = osm([feature(f"n{i}", {"amenity": "parking", "fee": "yes", "charge": v}) for i, v in enumerate(items)])
+        self.assertEqual([r["t"] for r in rows[:3]], ["10,30 € pro 14 Stunden", "0,40 € pro 15 Minuten; 6,00 € pro Tag",
+                                                       "12 € pro 24 Stunden"])
+        self.assertTrue(all("c" not in r and "t" not in r for r in rows[3:]))
+        self.assertEqual(rows[1]["preisquelle"], "https://www.openstreetmap.org/node/1")
+
+    def test_conflicting_parking_conditions_and_explicit_units(self):
+        base = {"amenity": "parking", "parking": "surface"}
+        items = [{"fee": "no", "parking:condition": "disc;residents"},
+                 {"fee": "no", "parking:condition": "ticket"},
+                 {"fee": "no", "authentication:disc:conditional": "yes @ (Mo-Fr 08:00-17:00)"},
+                 {"fee": "no", "opening_hours": "closed"},
+                 {"fee": "yes", "charge": "1€ pro Stunde"},
+                 {"fee": "yes", "charge": "1,50 EUR/15 min"},
+                 {"fee": "yes", "charge": "2 EUR/day"},
+                 {"fee": "yes", "charge": "0 EUR/hour"},
+                 {"fee": "yes", "charge": "gratis 15 min; 2 EUR/hour"},
+                 {"fee": "yes", "charge": "1 EUR/hour", "access": "destination"}]
+        rows, _ = osm([feature(f"n{i}", {**base, **item}) for i, item in enumerate(items)])
+        self.assertTrue(all("f" not in row for row in rows[:4]))
+        self.assertEqual(rows[1]["preisstatus"], "Konflikt")
+        self.assertEqual([r.get("c") for r in rows[4:6]], ["1.00 EUR/hour", "1.50 EUR/15 minutes"])
+        self.assertEqual(rows[6]["t"], "2 € pro Tag")
+        self.assertTrue(all("c" not in row and "t" not in row for row in rows[7:]))
+        self.assertEqual(rows[8]["tags"]["charge"], items[8]["charge"])
+
 
 class MobiTests(unittest.TestCase):
     def test_blank_is_not_free(self):
@@ -129,6 +158,51 @@ class MobiTests(unittest.TestCase):
             self.assertNotEqual(row.get("f"), "no")
         self.assertEqual(mobidata.convert(site(description="Gebührenfrei"), "test")["f"], "no")
         self.assertEqual(mobidata.convert(site(has_fee=False), "vrs-p-r")["f"], "no")
+
+    def test_friedrichshafen_two_explicit_free_fields_and_restrictions(self):
+        info = {"has_fee": False, "description": "Gebührenfreies Parken",
+                "fee_description": "Gebührenfreies Parken", "type": "ON_STREET"}
+        row = mobidata.convert(site(**info), "friedrichshafen_easypark")
+        self.assertEqual(row["f"], "no")
+        self.assertEqual(row["preisstand"], TS)
+        for change in ({"has_fee": True}, {"description": "Nur für Kunden"}, {"fee_description": "1€/h"},
+                       {"opening_hours": "geschlossen"}, {"realtime_opening_status": "CLOSED"}):
+            row = mobidata.convert(site(**{**info, **change}), "friedrichshafen_easypark")
+            self.assertNotEqual(row.get("f"), "no")
+
+    def test_explicit_opening_hours_and_closed_days(self):
+        for raw, expected in (("24/7", "24/7"), ("Mo-Su 00:00-24:00", "24/7"),
+                              ("Mo-Fr 06:00-23:00, Sa 06:00-23:00", "Mo-Fr 06:00-23:00; Sa 06:00-23:00"),
+                              ("Mo-Fr 00:00-24:00; Sa off; Su off; PH off", "Mo-Fr 00:00-24:00; PH off")):
+            row = mobidata.convert(site(opening_hours=raw), "test")
+            self.assertEqual(row["h"], expected)
+        for raw in ("Mo-Su 09:00-18:00; Su off", "täglich außer Feiertagen", "Mo-Fr 25:00-8:00"):
+            row = mobidata.convert(site(opening_hours=raw, has_fee=False), "test")
+            self.assertNotIn("f", row)
+            self.assertTrue(row["q"])
+
+    def test_radolfzell_daily_and_weekly_prices(self):
+        fee = "1,40€ / 1h; 11,20€ / Tag; 15€ / Woche; 30€ / Monat; Gebührenpflicht gilt Mo-So von 8 bis 19 Uhr"
+        row = mobidata.convert(site(has_fee=True, fee_description=fee, description="Parkschein (Dauerparken)"),
+                               "radolfzell")
+        self.assertEqual(row["t"], "1,40 € pro Stunde; 11,20 € pro Tag; 15 € pro Woche; 30 € pro Monat")
+        self.assertEqual(row["fc"], "yes @ (Mo-Su 08:00-19:00)")
+        self.assertTrue({"c", "f"}.isdisjoint(row))
+        for bad in (fee.replace("11,20€", "0,00€"), fee.replace("/ Tag", "/ Feiertag")):
+            row = mobidata.convert(site(has_fee=True, fee_description=bad, description="Parkschein (Dauerparken)"),
+                                   "radolfzell")
+            self.assertNotIn("t", row)
+        closed = mobidata.convert(site(name="Parkhaus (in Sanierung)", has_fee=True, fee_description="2€/h"), "test")
+        self.assertTrue(closed["nur_details"])
+        self.assertNotIn("c", closed)
+
+    def test_suspicious_amounts_never_produce_a_zero_price(self):
+        for text in ("0€/h", "0,00€/h", "50€/0min", "1€/1h und 2€/h"):
+            self.assertIsNone(mobidata.charge_from(text))
+        for text in ("1 Std.: 0 €; 24 Std.: max. 15 €", "1 Std.: 4 €; 24 Std.: max. 2 €"):
+            row = mobidata.convert(site(fee_description=text), "test")
+            self.assertEqual(row["preisstatus"], "Konflikt")
+            self.assertNotIn("t", row)
 
     def test_kehl_conflict_and_charge(self):
         data = {"fee_description": "Mo-Sa_9-18h;1,00€/h"}
@@ -193,6 +267,10 @@ class MappingTests(unittest.TestCase):
         self.data = tariffs.load()
 
     def test_wrong_radius_is_never_an_assignment(self):
+        if not any(e["name"] == "Waiblingen Schwanen" for e in self.data["tarife"]):
+            entry = next(e for e in self.data["nur_id"] if e["name"] == "Waiblingen Schwanen")
+            self.data["tarife"].append({**entry, "lat": 48.83378, "lon": 9.31927})
+            self.data["nur_id"].remove(entry)
         row = {"a": 48.83378, "o": 9.31927, "id": "osm:way/555", "n": "Schwanen", "k": "surface", "f": "yes"}
         stats = mapped(self.data, [row])
         self.assertNotIn("t", row)
@@ -227,11 +305,14 @@ class MappingTests(unittest.TestCase):
         rows[2]["c"] = rows[3]["c"] = "2 EUR/hour"
         mapped(self.data, rows)
         self.assertNotEqual(rows[0]["site_id"], rows[1]["site_id"])
-        self.assertIn("13,50 €", rows[0]["t"])
-        self.assertIn("0,60 €", rows[2]["t"])
+        for row in rows:
+            entry = next(e for e in self.data["nur_id"] if row["id"] in e["ids"])
+            self.assertEqual(row["t"], entry["tarif"])
         self.assertNotIn("c", rows[2])
-        self.assertEqual(rows[3]["c"], "2 EUR/hour")
-        self.assertNotIn("t", rows[3])
+        self.assertNotEqual(rows[2]["site_id"], rows[3]["site_id"])
+        self.assertNotIn("c", rows[3])
+        self.assertNotIn("bis 30 Minuten: 0,00 €", rows[3]["t"])
+        self.assertIn("bis 30 Minuten: 0,00 €", rows[2]["t"])
 
     def test_federnseeplatz_switch_requires_both_references(self):
         geom = {"type": "Polygon", "coordinates": [[[9.2083, 48.4933], [9.2089, 48.4933], [9.2089, 48.4936],

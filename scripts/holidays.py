@@ -89,5 +89,10 @@ def raster(shapes):
             "rows": list(rows.values()), "unsicher": borders}
 
 
-def fetch_raster(fetch):
-    return raster({name: poly(fetch(BASE + name + ".poly").decode("utf-8")) for name in STATES})
+def fetch_raster(fetch, *, with_bw=False):
+    shapes = {name: poly(fetch(BASE + name + ".poly").decode("utf-8")) for name in STATES}
+    grid = raster(shapes)
+    if with_bw:
+        from shapely.geometry import mapping
+        return grid, mapping(shapes["baden-wuerttemberg"])
+    return grid

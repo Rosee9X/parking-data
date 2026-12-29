@@ -98,7 +98,9 @@ def _site(site, url, now):
     tariffs.clock(closing)
     if site["hasOpen24Hours"] is False and opening < closing:
         row["h"] = f"Mo-Su {opening}-{closing}"
-    elif site["hasOpen24Hours"] is not True or (opening, closing) != ("00:00", "00:00"):
+    elif site["hasOpen24Hours"] is True and (opening, closing) == ("00:00", "00:00"):
+        row["h"] = "24/7"
+    else:
         row["q"] = 1
     if site.get("maximumParkingDuration") not in (0, "0", None):
         row["q"] = 1

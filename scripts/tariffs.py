@@ -44,6 +44,11 @@ def _levels(steps):
 
 def _text(rule, label):
     parts = _levels(rule.get("stufen", []))
+    if "folgen" in rule:
+        first = rule["stufen"][-1][0] // 60 + 1
+        for last, amount in rule["folgen"]:
+            parts.append(f"{first}.–{last}. Stunde: je {euros(amount)}")
+            first = last + 1
     if "weiter" in rule:
         unit, price = rule["weiter"]
         interval = "Stunde" if unit == 60 else f"{unit} Minuten"
@@ -94,6 +99,13 @@ def _validate_rule(rule):
         last_minutes, last_price = minutes, price
     if "weiter" in rule and (len(rule["weiter"]) != 2 or any(type(x) is not int or x <= 0 for x in rule["weiter"])):
         raise ValueError("Ungültiges Folgeintervall")
+    if "folgen" in rule:
+        if not steps or last_minutes % 60 or rule.get("weiter", [None])[0] != 60:
+            raise ValueError("Ungültige Stundenstaffel")
+        for last, price in rule["folgen"]:
+            if type(last) is not int or last * 60 <= last_minutes or type(price) is not int or price <= 0:
+                raise ValueError("Ungültiges Folgeintervall")
+            last_minutes = last * 60
     if "pauschale" in rule and (rule["pauschale"] < last_price or last_minutes != 120 or "weiter" in rule):
         raise ValueError("Ungültige Nachtpauschale")
     if "maximum" in rule and (rule["maximum"] < last_price or type(rule["maximum"]) is not int):
@@ -107,7 +119,10 @@ def _validate_rule(rule):
 
 
 def load(path=TARIFFS):
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return validate(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def validate(data):
     if data["zeitzone"] != BERLIN.key:
         raise ValueError("Unerwartete Tarifzeitzone")
     date.fromisoformat(data["geprueft"])
@@ -185,8 +200,14 @@ def _cost(rule, seconds):
         last, price = minutes * 60, amount
     if "pauschale" in rule:
         return rule["pauschale"]
+    for last_hour, rate in rule.get("folgen", ()):
+        upper = last_hour * 3600
+        price += math.ceil((min(upper, seconds) - last) / 3600) * rate
+        if seconds <= upper:
+            return price
+        last = upper
     if "weiter" not in rule:
-        return None
+        return price if "maximum" in rule and price == rule["maximum"] else None
     minutes, cents = rule["weiter"]
     total = price + math.ceil((seconds - last) / (minutes * 60)) * cents
     return min(total, rule.get("maximum", total))
@@ -279,6 +300,10 @@ def quote_record(row, start, end, *, holiday=None, ticket=None):
                 return None
         if "profil" in row:
             return quote(row["profil"], start, end)
+        if "preisstaffeln" in row and row.get("t") and row.get("src") == "ulm":
+            # Das Ulmer Preisblatt nennt Höchstbeträge und Sonderregeln, aber keine eindeutige
+            # Abrechnung für alle Übergänge und Zeitpunkte.
+            return None
         if "preisstaffeln" in row and row.get("t"):
             # Der städtische Kalender nennt konkrete Parkdauern, aber keine Rundung zwischen den Stufen.
             start, end = start.astimezone(BERLIN), end.astimezone(BERLIN)

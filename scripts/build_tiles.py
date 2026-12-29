@@ -19,7 +19,7 @@ if __package__ in ("", None):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     __package__ = "scripts"
 
-from .common import PRICE, STREET, classify, conflict, distance, in_box, point, stamp
+from .common import PRICE, STREET, cents, charge, classify, conflict, distance, in_box, point, stamp
 
 BAD = {"private", "no", "customers", "delivery", "permit", "residents", "employees", "staff", "students",
        "members", "agricultural", "forestry", "military", "emergency", "disabled", "agricultural;forestry"}
@@ -71,6 +71,11 @@ def shaky(tags):
     if any(k.endswith(":conditional") and k.split(":")[0] in (*ACCESS, "restriction", "parking")
            for k in tags):
         return True
+    for key in ("parking:condition", "parking:condition:default", "old", "old:default"):
+        if tags.get(key) and tags[key] not in ("free", "disc", "ticket", "fee"):
+            return True
+    if tags.get("opening_hours", "").strip().lower() in ("off", "closed", "geschlossen", "no"):
+        return True
     return bool(SHAKY_NAME.search(tags.get("name", "") + " " + tags.get("operator", "")))
 
 
@@ -102,6 +107,67 @@ def feats(path):
             yield fid, feature
 
 
+def _price_text(text):
+    """Beträge mit einer expliziten Einheit. Tages- und Wochenkarten sind keine errechneten Obergrenzen."""
+    parts = text.split(";")
+    if not 1 <= len(parts) <= 6:
+        return None
+    result = []
+    for part in parts:
+        match = re.fullmatch(r"(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:EUR|€)\s*/\s*"
+                             r"(day|Tag|week|month|hour|(\d{1,2})\s*h(?:ours?)?|(\d{1,3})\s*minutes?)",
+                             part.strip(), re.I)
+        if not match or not 0 < cents(match[1]) <= 100_000:
+            return None
+        amount, unit, hours, minutes = match.groups()
+        if hours:
+            if not 1 <= int(hours) <= 24:
+                return None
+            label = "Stunde" if int(hours) == 1 else f"{int(hours)} Stunden"
+        elif minutes:
+            if not 1 <= int(minutes) <= 180:
+                return None
+            label = "Minute" if int(minutes) == 1 else f"{int(minutes)} Minuten"
+        else:
+            label = {"day": "Tag", "tag": "Tag", "week": "Woche", "month": "Monat", "hour": "Stunde"}[unit.lower()]
+        result.append(f"{amount.replace('.', ',')} € pro {label}")
+    return "; ".join(result)
+
+
+def _price(row, tags):
+    """Unvollständige Preisformeln bleiben als Original-Tag in den Details."""
+    if row.get("f") not in ("yes", "no"):
+        row.pop("f", None)
+    conditions = {tags.get(key) for key in ("parking:condition", "parking:condition:default", "old", "old:default")}
+    if row.get("f") == "no" and conditions & {"ticket", "fee"} and not row.get("fc"):
+        conflict(row, "OSM fee=no widerspricht der Parkscheinpflicht")
+        return
+    if row.get("f") == "no" and (row.get("cc") or row.get("fc")):
+        row.pop("f")
+    if row.get("f") == "no" and row.get("c"):
+        conflict(row, "OSM fee=no mit charge")
+        return
+    if row.get("c") and not row.get("f") and not row.get("fc") and tags.get("fee") not in (None, "yes"):
+        row["q"] = 1
+    if "c" not in row:
+        return
+    if row.get("q"):
+        row.pop("c")
+        return
+    match = re.fullmatch(r"(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:EUR|€)\s*(?:/|pro|je|per)\s*"
+                         r"(?:hour|h|std\.?|stunde|(\d+)\s*(?:min(?:utes|uten)?\.?))", row["c"], re.I)
+    if match:
+        amount, minutes = cents(match[1]), int(match[2] or 60)
+        if 0 < amount <= 100_000 and 0 < minutes <= 1440:
+            if not re.fullmatch(r"\d+(?:\.\d{1,2})? EUR/hour", row["c"]):
+                row["c"] = charge(amount, minutes)
+            return
+    if price := _price_text(row.pop("c")):
+        row["t"] = price
+        return
+    row["hinweis"] = "Preisangabe nur im OSM-Original"
+
+
 def _record(fid, pos, tags, fetched):
     ts = tags.get("@timestamp") or fetched
     if isinstance(ts, int):
@@ -112,21 +178,24 @@ def _record(fid, pos, tags, fetched):
             row[short] = str(tags[key]).strip()
     if tags.get("capacity", "").isdigit():
         row["cap"] = int(tags["capacity"])
-    if tags.get("parking:disc") in ("yes", "only") or tags.get("authentication:disc") in ("yes", "only"):
+    if tags.get("parking:disc") in ("yes", "only") or tags.get("authentication:disc") in ("yes", "only") or tags.get("parking:condition") == "disc":
         row["d"] = 1
+    if "authentication:disc:conditional" in tags and not row.get("d"):
+        row["q"] = 1
+    if tags.get("parking:maxstay") and "m" not in row:
+        row["m"] = tags["parking:maxstay"]
+    if tags.get("parking:condition:maxstay") and not any(k in row for k in ("m", "mc")):
+        span = tags.get("parking:condition:time_interval")
+        limit = tags["parking:condition:maxstay"]
+        row["mc" if span else "m"] = f"{limit} @ ({span})" if span else limit
     if shaky(tags):
         row["q"] = 1
     if tags.get("park_ride") not in (None, "no") or PR_NAME.search(tags.get("name", "")):
         row["pr"] = 1
-    if row.get("f") not in ("yes", "no"):
-        row.pop("f", None)
-    if row.get("f") == "no" and (row.get("cc") or row.get("fc")):
-        # Das Widget darf bei einer nicht verstandenen Bedingung nicht auf gratis zurückfallen.
-        row.pop("f")
-    if row.get("f") == "no" and row.get("c"):
-        conflict(row, "OSM fee=no mit charge")
-    if row.get("c") and not row.get("f") and not row.get("fc") and tags.get("fee") not in (None, "yes"):
-        row["q"] = 1
+    _price(row, tags)
+    if any(key in row for key in ("t", "c", "cc", "fc")) or row.get("f") == "no":
+        row["preisquelle"] = "https://www.openstreetmap.org/" + fid.split(":")[1]
+        row["preisstand"] = ts
     row["tags"] = {k: v for k, v in tags.items() if not k.startswith("@") and k not in ("amenity", "name", "parking")}
     classify(row)
     return row

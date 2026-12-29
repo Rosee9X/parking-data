@@ -22,6 +22,7 @@ from .common import encode, parse_stamp, point, stamp
 from .tariffs import BERLIN
 
 PARKAPI = "https://api.mobidata-bw.de/park-api/api/public/v3/"
+ULM_BELEGUNG = "https://parken-in-ulm.de/get_parking_data"
 SURVEYS = {"heidelberg_easypark": 7969, "heidelberg_disabled": 192}
 MAX_AGE_DAYS = 21
 MAX_RESPONSE = 96 * 1024 * 1024
@@ -38,6 +39,10 @@ def fetch(url, timeout=45, tries=3):
     if urlsplit(url).scheme != "https":
         raise ValueError("Nur HTTPS")
     request = Request(url, headers={"User-Agent": "parking-data (https://github.com/Rosee9X/parking-data)"})
+    if url == ULM_BELEGUNG:
+        # Die öffentliche Auskunft erwartet eine leere JSON-Abfrage.
+        request.data = b"{}"
+        request.add_header("Content-Type", "application/json")
     for attempt in range(tries):
         try:
             with urlopen(request, timeout=timeout) as response:
@@ -116,7 +121,9 @@ def _checked(rows, name, old, baseline):
     counts = _counts(rows)
     check_count(name, counts["count"], old.get("count") or baseline)
     for key in ("c", "fc", "mc", "t"):
-        if old.get(key, 0) >= 20:
+        # OSM wird in der Pipeline anhand seiner Roh-Tags geprüft. Die Anzahl auswertbarer
+        # Preise kann sich durch eine strengere Auslegung ändern.
+        if name != "osm" and old.get(key, 0) >= 20:
             check_count(f"{name}/{key}", counts[key], old[key])
     raw = gzip.compress(encode(rows), compresslevel=5, mtime=0)
     return raw, {**counts, "sha256": hashlib.sha256(raw).hexdigest()}
@@ -218,7 +225,7 @@ class Sources:
         return rows
 
     def retry(self):
-        return [name for name, info in self.status.items() if info["status"] != "ok"]
+        return [name for name, info in self.status.items() if info["status"] not in ("ok", "konflikt")]
 
 
 def _provider(s):

@@ -4,17 +4,18 @@ import json
 import os
 import platform
 import subprocess
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pyproj
 import shapely
+from shapely.geometry import shape
 
-from . import cities, heidelberg, holidays, mapping, mobidata, pack, tariffs
+from . import cities, heidelberg, holidays, huefner, konstanz, mapping, mobidata, municipal, pack, pbw, prices, tariffs, ulm
 from .build_tiles import doubtful_free, osm_records
-from .common import parse_stamp, stamp, tile_keys
+from .common import classify, parse_stamp, stamp, tile_keys
 from .sources import Sources, check_count, fetch, parkapi
 
 OSM_URL = "https://download.geofabrik.de/europe/germany-latest.osm.pbf"
@@ -34,31 +35,34 @@ def _osm_guard(stats, previous):
         if not previous.get(key) or not stats.get(key):
             raise ValueError(f"Fehlender OSM-Vergleichswert {key}")
         check_count(key, stats[key], previous[key])
+    for key in ("charge", "charge_conditional", "fee", "fee_conditional"):
+        if previous.get(key):
+            check_count(key, stats.get(key, 0), previous[key])
     if stats.get("osm_invalid", 0) > stats["parking"] * 0.01:
         raise ValueError("Zu viele ungültige OSM-Geometrien")
 
 
 def _holidays(sources, previous, get):
     def load():
-        grid = holidays.fetch_raster(get)
+        grid, bw = holidays.fetch_raster(get, with_bw=True)
         pack.validate_holidays(grid)
-        return [{"id": "holidays", "grid": grid}]
+        return [{"id": "holidays", "grid": grid, "bw": bw}]
 
     rows = sources.store("holidays", load, holidays.BASE)
     if rows:
-        return rows[0]["grid"]
+        return rows[0]["grid"], rows[0].get("bw")
     # Übergang vom alten Datenbranch, der noch keine Quellsicherungen enthielt.
     legacy = sources.prev / "holidays.json"
     if legacy.exists() and not previous.get("sources"):
         grid = json.loads(legacy.read_bytes())
         pack.validate_holidays(grid)
         sources.status["holidays"]["legacy"] = previous["built"]
-        return grid
+        return grid, None
     cells = list(tile_keys())
     i0, j0 = cells[0]
     height, width = cells[-1][0] - i0 + 1, cells[-1][1] - j0 + 1
     return {"i0": i0, "j0": j0, "step": holidays.STEP, "rows": [[0, width] for _ in range(height)],
-            "unsicher": [f"{i}_{j}" for i, j in cells]}
+            "unsicher": [f"{i}_{j}" for i, j in cells]}, None
 
 
 def _cities(sources, stats, previous, get):
@@ -109,13 +113,48 @@ def _stats(records, stats):
     stats["koeln_tagestickets"] = sum("tagesticket" in row for row in records if row["src"] == "koeln")
 
 
-def _assemble(records, stats, grid, zones, spots, data, rules, now, out):
+def _bw_stats(records, outline):
+    """Nur sichtbare Einträge. Die Geofabrik-Grenze dient der Statistik und nie einer Preiszuordnung."""
+    area = shape(outline)
+    shapely.prepare(area)
+    west, south, east, north = area.bounds
+    counts = defaultdict(Counter)
+    for row in records:
+        if row.get("nur_details") or not (south <= row["a"] <= north and west <= row["o"] <= east):
+            continue
+        if not shapely.contains_xy(area, row["o"], row["a"]):
+            continue
+        fields = counts[row["src"]]
+        fields["eintraege"] += 1
+        fields["mit_preis"] += bool(row.get("c") or row.get("t"))
+        fields["mit_oeffnungszeiten"] += bool(row.get("h"))
+        fields["mit_gebuehrenzeiten"] += bool(row.get("fc") or row.get("cc"))
+        fields["mit_hoechstdauer"] += bool(row.get("m") or row.get("mc"))
+        fields["kostenfrei"] += row["preisstatus"] == "Kostenfrei"
+        fields["unbekannt"] += row["preisstatus"] == "Unbekannt"
+        fields["konflikte"] += row["preisstatus"] == "Konflikt"
+    return {"grenze": holidays.BASE + "baden-wuerttemberg.poly", "gesamt": dict(sum(counts.values(), Counter())),
+            "quellen": {key: dict(value) for key, value in counts.items()}}
+
+
+def _assemble(records, stats, grid, zones, spots, data, rules, now, out, *, bw=None):
     for key in ("radius_gesperrt", "tarif_gesperrt", "tarif_anlagen", "aliases", "stadtzonen"):
         stats.setdefault(key, 0)
     cities.apply_zones(records, zones, stats)
     mapping.apply(records, data, rules, now, stats)
+    # Auch ein wiederverwendeter Quellstand aus der Zeit vor der strengeren Prüfung muss sicher sein.
+    for row in records:
+        if row.get("q") and ("c" in row or "t" in row):
+            row.pop("c", None)
+            row.pop("t", None)
+            row.pop("profil", None)
+            classify(row)
     doubtful_free(records, stats)
+    if "build_info" in stats:
+        prices.plan(data, rules, records, stats)
     _stats(records, stats)
+    if bw:
+        stats["bw"] = _bw_stats(records, bw)
     generation = pack.write(out, records, stats, grid, zones, spots, now)
     if pack.validate(out) != generation:
         raise ValueError("Fehler bei der Paketprüfung")
@@ -150,15 +189,21 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
         for key in ("mb_sites", "mb_spots_raw"):
             stats[key] = old.get(key, 0)
     data = tariffs.load()
-    grid = _holidays(sources, old, get)
+    grid, bw = _holidays(sources, old, get)
     extras, zones = _cities(sources, stats, old, get)
+    municipal.collect(sources, get, extras, stats)
     mb, spots = parkapi(sources, get, stats)
+    huefner.collect(sources, get, mb, data, stats)
+    municipal.station(sources, get, mb, stats)
+    konstanz.collect(sources, get, osm + mb, stats)
+    extras.extend(pbw.collect(sources, get, mb, stats))
     extras.extend(heidelberg.collect(sources, get, mb, stats))
+    extras.extend(ulm.collect(sources, get, osm + mb, stats))
     rules = mapping.operator_rules(sources, get, data)
     stats["sources"] = sources.status
     stats["retry"] = sources.retry()
     stats["warnings"] = sorted(k for k, v in sources.status.items() if v["status"] != "ok" or v.get("abweichung"))
-    generation = _assemble(osm + extras + mb, stats, grid, zones, spots, data, rules, now, out)
+    generation = _assemble(osm + extras + mb, stats, grid, zones, spots, data, rules, now, out, bw=bw)
     print(f"Generation {generation} mit {stats['records']} + {stats['u_records']} Widget-Zeilen")
     for name in stats["warnings"]:
         info = sources.status[name]
@@ -166,6 +211,10 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
         print(f"::warning::{name} ({info['status']}): {reason}")
     if stats["heidelberg_konflikte"]:
         print(f"::warning::Heidelberg: {stats['heidelberg_konflikte']} widersprüchliche Preistabellen gesperrt")
+    if stats["ulm_konflikte"]:
+        print(f"::warning::Ulm: {stats['ulm_konflikte']} widersprüchliche Angaben gesperrt")
+    if stats["pbw_gesperrt"]:
+        print(f"PBW: {stats['pbw_gesperrt']} eingeschränkte oder gesperrte Parkangebote nur in den Details")
     return generation
 
 

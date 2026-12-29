@@ -154,6 +154,88 @@
         53.55472284,
         10.00958321
       ]
+    },
+    {
+      "name": "Mannheim Hauptbahnhof P3",
+      "tarif": "bis 30 Minuten: 0,50 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 4,00 €; bis 180 Minuten: 6,00 €; bis 240 Minuten: 7,30 €; bis 300 Minuten: 8,60 €; jede weitere angefangene Stunde: 0,60 €",
+      "quelle": "https://parken-mannheim.de/parking/hauptbahnhof-p3/",
+      "stand": "2026-12",
+      "profil": "p3",
+      "ids": ["parkapi:mannheim:Hauptbahnhof_P3", "osm:node/1671649150"],
+      "namen": ["Hauptbahnhof P3"],
+      "pruefpunkt": [49.47953, 8.47441]
+    },
+    {
+      "name": "Mannheim Hauptbahnhof P1",
+      "tarif": "bis 15 Minuten: 0,00 €; bis 30 Minuten: 1,00 €; bis 60 Minuten: 2,50 €; bis 120 Minuten: 5,00 €; bis 180 Minuten: 7,50 €; 4.–10. Stunde: je 2,00 €; 11.–40. Stunde: je 1,50 €; jede weitere angefangene Stunde: 1,00 €",
+      "quelle": "https://parken-mannheim.de/parking/hauptbahnhof-p1/",
+      "stand": "2026-12",
+      "profil": "p1",
+      "ids": ["parkapi:mannheim:Hauptbahnhof_P1", "osm:node/928993318"],
+      "namen": ["Hauptbahnhof P1"],
+      "pruefpunkt": [49.48006, 8.47026],
+      "adresse": "Willy-Brandt-Platz, 68161 Mannheim"
+    },
+    {
+      "name": "Mannheim Hauptbahnhof P2",
+      "tarif": "bis 15 Minuten: 0,00 €; bis 30 Minuten: 1,00 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 4,00 €; bis 180 Minuten: 6,00 €; 4.–6. Stunde: je 2,00 €; 7.–9. Stunde: je 2,00 €; 10.–40. Stunde: je 1,00 €; jede weitere angefangene Stunde: 0,50 €",
+      "quelle": "https://parken-mannheim.de/parking/hauptbahnhof-p2-parkhaus-busbahnhof-zob/",
+      "stand": "2026-12",
+      "profil": "p2",
+      "ids": ["parkapi:mannheim:Hauptbahnhof_P2"],
+      "namen": ["Hauptbahnhof P2"],
+      "pruefpunkt": [49.47886, 8.47125],
+      "adresse": "Heinrich-von-Stephan-Str., 68161 Mannheim"
+    },
+    {
+      "name": "Mannheim D5 Reiss-Engelhorn-Museen",
+      "tarif": "Tag 06:30-20:00: bis 30 Minuten: 0,00 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 4,00 €; bis 180 Minuten: 5,50 €; bis 240 Minuten: 7,00 €; bis 300 Minuten: 8,50 €; jede weitere angefangene Stunde: 1,50 €; bis 20:00 max.: 11,50 €; Nacht 20:00-06:30: bis 60 Minuten: 1,00 €; bis 120 Minuten: 2,00 €; bis 06:30 max.: 2,00 €",
+      "quelle": "https://parken-mannheim.de/parking/d5-reiss-engelhorn-museen/",
+      "stand": "2026-12",
+      "profil": "d5",
+      "ids": ["parkapi:mannheim:D5_Reiß-Museum"],
+      "namen": ["D5 Reiß-Museum"],
+      "pruefpunkt": [49.48879, 8.46207]
+    },
+    {
+      "name": "Mannheim G1 Marktplatz",
+      "tarif": "Tag 06:00-21:00: bis 30 Minuten: 0,00 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 5,00 €; bis 180 Minuten: 8,00 €; bis 240 Minuten: 11,00 €; bis 300 Minuten: 13,50 €; jede weitere angefangene Stunde: 2,50 €; bis 21:00 max.: 18,00 €; Nacht 21:00-06:00: je angefangene Stunde: 1,00 €; bis 06:00 max.: 3,00 €",
+      "quelle": "https://parken-mannheim.de/parking/g1-marktplatz/",
+      "stand": "2026-12",
+      "profil": "mpb",
+      "ids": ["parkapi:mannheim:Marktplatz_G1", "osm:way/358953067"],
+      "namen": ["Marktplatz G1", "Tiefgarage G1"],
+      "pruefpunkt": [49.48975, 8.46726]
+    },
+    {
+      "name": "Mannheim H6",
+      "tarif": "Tag 06:30-20:00: bis 30 Minuten: 0,00 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 4,00 €; bis 180 Minuten: 5,50 €; bis 240 Minuten: 7,00 €; bis 300 Minuten: 8,50 €; jede weitere angefangene Stunde: 1,50 €; bis 20:00 max.: 11,50 €; Nacht 20:00-06:30: bis 60 Minuten: 1,00 €; bis 630 Minuten: 2,00 €",
+      "quelle": "https://parken-mannheim.de/parking/h6/",
+      "stand": "2026-12",
+      "profil": "h6",
+      "ids": ["parkapi:mannheim:H6", "osm:node/4044436090"],
+      "namen": ["H6", "Tiefgarage H6"],
+      "pruefpunkt": [49.49223, 8.46399]
+    },
+    {
+      "name": "Mannheim U2",
+      "tarif": "Tag 06:30-20:00: bis 30 Minuten: 0,00 €; bis 60 Minuten: 2,00 €; bis 120 Minuten: 4,00 €; bis 180 Minuten: 5,50 €; bis 240 Minuten: 7,00 €; bis 300 Minuten: 8,50 €; bis 20:00 max.: 11,00 €; Nacht 20:00-06:30: bis 60 Minuten: 1,00 €; bis 120 Minuten: 2,50 €; bis 06:30 max.: 2,50 €",
+      "quelle": "https://parken-mannheim.de/parking/u2-tiefgarage/",
+      "stand": "2026-12",
+      "profil": "u2",
+      "ids": ["parkapi:mannheim:U2", "osm:way/268877785"],
+      "namen": ["U2 Tiefgarage", "Parkhaus U2"],
+      "pruefpunkt": [49.49143, 8.47212]
+    },
+    {
+      "name": "Mannheim Tiefgarage Parkhotel",
+      "tarif": "bis 60 Minuten: 2,00 €; bis 120 Minuten: 4,00 €; bis 180 Minuten: 5,00 €; bis 240 Minuten: 6,50 €; bis 300 Minuten: 7,50 €; bis 360 Minuten: 8,50 €; bis 420 Minuten: 9,50 €; bis 480 Minuten: 10,50 €; bis 540 Minuten: 11,50 €; bis 600 Minuten: 12,50 €; bis 660 Minuten: 13,50 €; bis 1440 Minuten: 18,00 €",
+      "quelle": "https://parken-mannheim.de/parking/tiefgarage-parkhotel/",
+      "stand": "2026-12",
+      "profil": "parkhotel",
+      "ids": ["parkapi:mannheim:Parkhotel"],
+      "namen": ["Parkhotel"],
+      "pruefpunkt": [49.48361, 8.4752]
     }
   ],
   "gesperrt": [
@@ -268,6 +350,73 @@
         "weiter": [60, 400],
         "maximum": 3300,
         "grenze": "24h"
+      }
+    },
+    "p3": {
+      "tag": {
+        "weiter": [60, 60],
+        "stufen": [[30, 50], [60, 200], [120, 400], [180, 600], [240, 730], [300, 860]]
+      }
+    },
+    "p1": {
+      "tag": {
+        "weiter": [60, 100],
+        "stufen": [[15, 0], [30, 100], [60, 250], [120, 500], [180, 750]],
+        "folgen": [[10, 200], [40, 150]]
+      }
+    },
+    "p2": {
+      "tag": {
+        "weiter": [60, 50],
+        "stufen": [[15, 0], [30, 100], [60, 200], [120, 400], [180, 600]],
+        "folgen": [[6, 200], [9, 200], [40, 100]]
+      }
+    },
+    "d5": {
+      "tag": {
+        "zeit": ["06:30", "20:00"],
+        "stufen": [[30, 0], [60, 200], [120, 400], [180, 550], [240, 700], [300, 850]],
+        "grenze": "Zeitfenster",
+        "weiter": [60, 150],
+        "maximum": 1150
+      },
+      "nacht": {
+        "zeit": ["20:00", "06:30"],
+        "grenze": "Zeitfenster",
+        "maximum": 200,
+        "stufen": [[60, 100], [120, 200]]
+      }
+    },
+    "h6": {
+      "tag": {
+        "zeit": ["06:30", "20:00"],
+        "stufen": [[30, 0], [60, 200], [120, 400], [180, 550], [240, 700], [300, 850]],
+        "grenze": "Zeitfenster",
+        "weiter": [60, 150],
+        "maximum": 1150
+      },
+      "nacht": {
+        "zeit": ["20:00", "06:30"],
+        "stufen": [[60, 100], [630, 200]]
+      }
+    },
+    "u2": {
+      "tag": {
+        "zeit": ["06:30", "20:00"],
+        "stufen": [[30, 0], [60, 200], [120, 400], [180, 550], [240, 700], [300, 850]],
+        "grenze": "Zeitfenster",
+        "maximum": 1100
+      },
+      "nacht": {
+        "zeit": ["20:00", "06:30"],
+        "grenze": "Zeitfenster",
+        "maximum": 250,
+        "stufen": [[60, 100], [120, 250]]
+      }
+    },
+    "parkhotel": {
+      "tag": {
+        "stufen": [[60, 200], [120, 400], [180, 500], [240, 650], [300, 750], [360, 850], [420, 950], [480, 1050], [540, 1150], [600, 1250], [660, 1350], [1440, 1800]]
       }
     }
   },

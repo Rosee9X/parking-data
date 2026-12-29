@@ -1,11 +1,10 @@
 """Nur belegte Anlagen zusammenführen. Der Widget-Radius dient als Sicherheitsprüfung."""
-import re
 from collections import defaultdict
 from datetime import date
 
 from shapely.geometry import Point, shape
 
-from . import operators, tariffs
+from . import operators, prices, tariffs
 from .common import PRICE, classify, conflict, distance
 from .sources import ChangedTariff, MAX_AGE_DAYS
 
@@ -18,7 +17,7 @@ def operator_rules(sources, fetch, data):
     result = {}
     for url, entries in by_url.items():
         first = entries[0]
-        name = "tarif:" + re.sub(r"[^a-zA-Z0-9_]+", "_", first["ids"][0])
+        name = prices.source_key(first)
         approved = data["profile"][first["profil"]]
 
         def read():
@@ -33,7 +32,7 @@ def operator_rules(sources, fetch, data):
         info = sources.status[name]
         if verified:
             rule = verified[0]
-            info["abweichung"] = rule["abweichung"]
+            info["abweichung"] = rule["profil"] != approved
         elif info["status"] == "fehlend" and (not sources.previous.get(name) or sources.previous[name].get("manuell_geprueft")):
             # Einmaliger Start mit der zuletzt manuell geprüften Betreiberregel.
             days = (sources.date - date.fromisoformat(data["geprueft"])).days
@@ -45,15 +44,19 @@ def operator_rules(sources, fetch, data):
             continue
         for entry in entries:
             result[entry["name"]] = {**rule, "quelle": url, "stand": info.get("fetched", data["geprueft"]),
-                                    "status": info["status"]}
+                                    "status": info["status"], "abweichung": info.get("abweichung", False)}
     return result
 
 
 def _matches(entry, row):
     if row.get("n") not in entry["namen"] or row.get("q") or row.get("preisstatus") == "Konflikt":
         return False
-    if "adresse" in entry and row.get("daten", {}).get("address") != entry["adresse"]:
-        return False
+    if "adresse" in entry:
+        if row["id"].startswith("osm:"):
+            if row.get("tags", {}).get("addr:street") != entry["adresse"].split(",")[0]:
+                return False
+        elif row.get("daten", {}).get("address") != entry["adresse"]:
+            return False
     anchor = entry.get("pruefpunkt") or [entry["lat"], entry["lon"]]
     if distance(row, {"a": anchor[0], "o": anchor[1]}) > 60:
         return False
@@ -61,7 +64,8 @@ def _matches(entry, row):
         return False
     if row.get("c") or row.get("t"):
         # Die belegte Betreibertabelle ersetzt genau die dokumentierte verkürzte OSM-Angabe.
-        return row["id"] == "osm:way/51909567" and row.get("c") == "2 EUR/hour"
+        return (row["id"] in {"osm:way/51909567", "osm:node/1671649150", "osm:node/928993318"}
+                and row.get("c") == "2 EUR/hour")
     return True
 
 
@@ -70,6 +74,16 @@ def _apply(row, entry, rule):
         row.pop(k, None)
     row.update(f="yes", t=rule["tarif"], profil=rule["profil"], preisquelle=rule["quelle"],
                preisstand=rule["stand"], tarifstatus=rule["status"], site_id=entry["ids"][0])
+    for key in ("h", "stellplaetze_betreiber", "einfahrtshoehe"):
+        if key in rule:
+            row.setdefault(key, rule[key])
+    if rule.get("h") and row["h"] != rule["h"]:
+        # Bei unterschiedlichen Öffnungszeiten bleibt der belegte Tarif getrennt von der Zugangszeit.
+        if row["h"] in ("Mo-Su,PH 00:00-00:00", "Mo-Su 00:00-24:00") and rule["h"] == "24/7":
+            row["h"] = "24/7"
+        else:
+            row.pop("h")
+            row["hinweis"] = "Öffnungszeiten widersprüchlich"
     row.pop("layer", None)
     classify(row)
 
