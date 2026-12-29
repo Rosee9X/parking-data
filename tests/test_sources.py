@@ -135,7 +135,8 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(first.status["hamburg"]["status"], "ersatz")
         self.assertEqual(first.status["hamburg"]["age_days"], 1)
         second = self.store(21, first)
-        self.assertTrue(second.store("hamburg", fail, url, initial=initial))
+        revised = lambda: ([{"id": "hh:1", "c": "1 EUR/hour", "h": "24/7"}], "2026-12-22T06:00:00Z")
+        self.assertEqual(second.store("hamburg", fail, url, initial=revised)[0]["h"], "24/7")
         self.assertEqual(second.status["hamburg"]["fetched"], "2026-12-22T06:00:00Z")
         self.assertTrue(second.status["hamburg"]["startbestand"])
         third = self.store(22, second)
@@ -147,6 +148,19 @@ class SourceTests(unittest.TestCase):
         self.assertNotIn("startbestand", live.status["hamburg"])
         later = self.store(24, live)
         self.assertEqual(later.store("hamburg", fail, url, initial=initial), [{"id": "hh:2"}])
+
+    def test_incomplete_price_proof_is_not_published(self):
+        for fee in ({"t": "2 €"}, {"f": "no"}, {"c": "4 EUR/hour", "preisquelle": "https://example.org"},
+                    {"fc": "yes @ (Mo-Fr 8-20)", "preisstand": "2026-12-29"}):
+            row = {"id": "osm:node/1", "src": "osm", **fee}
+            pipeline._check_price(row)
+            self.assertTrue({"c", "t", "fc", "cc", "f"}.isdisjoint(row))
+            self.assertEqual(row["preisstatus"], "Konflikt")
+            self.assertEqual(row["q"], 1)
+        known = {"id": "osm:node/2", "src": "osm", "f": "no", "preisquelle": "https://example.org",
+                 "preisstand": "2026-12-29"}
+        pipeline._check_price(known)
+        self.assertEqual(known["f"], "no")
 
     def test_initial_backup_future_or_truncated_is_rejected(self):
         for day, timestamp, count in ((1, "2026-12-23T06:00:01Z", 100), (2, "2026-12-22T06:00:00Z", 84)):

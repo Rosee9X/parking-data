@@ -4,7 +4,7 @@ import json
 import os
 import platform
 import subprocess
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,9 +13,10 @@ import pyproj
 import shapely
 from shapely.geometry import shape
 
-from . import cities, heidelberg, holidays, huefner, konstanz, mapping, mobidata, municipal, pack, pbw, prices, tariffs, ulm
+from . import bw_sites, cities, districts, heidelberg, holidays, huefner, konstanz, mapping, mobidata, municipal
+from . import pack, pbw, prices, tariffs, ulm
 from .build_tiles import doubtful_free, osm_records
-from .common import classify, parse_stamp, stamp, tile_keys
+from .common import classify, conflict, parse_stamp, stamp, tile_keys
 from .sources import Sources, check_count, fetch, parkapi
 
 OSM_URL = "https://download.geofabrik.de/europe/germany-latest.osm.pbf"
@@ -113,31 +114,39 @@ def _stats(records, stats):
     stats["koeln_tagestickets"] = sum("tagesticket" in row for row in records if row["src"] == "koeln")
 
 
-def _bw_stats(records, outline):
+def _bw_stats(records, outline, areas=()):
     """Nur sichtbare Einträge. Die Geofabrik-Grenze dient der Statistik und nie einer Preiszuordnung."""
     area = shape(outline)
     shapely.prepare(area)
     west, south, east, north = area.bounds
-    counts = defaultdict(Counter)
+    visible = []
+    by_source = defaultdict(list)
     for row in records:
         if row.get("nur_details") or not (south <= row["a"] <= north and west <= row["o"] <= east):
             continue
         if not shapely.contains_xy(area, row["o"], row["a"]):
             continue
-        fields = counts[row["src"]]
-        fields["eintraege"] += 1
-        fields["mit_preis"] += bool(row.get("c") or row.get("t"))
-        fields["mit_oeffnungszeiten"] += bool(row.get("h"))
-        fields["mit_gebuehrenzeiten"] += bool(row.get("fc") or row.get("cc"))
-        fields["mit_hoechstdauer"] += bool(row.get("m") or row.get("mc"))
-        fields["kostenfrei"] += row["preisstatus"] == "Kostenfrei"
-        fields["unbekannt"] += row["preisstatus"] == "Unbekannt"
-        fields["konflikte"] += row["preisstatus"] == "Konflikt"
-    return {"grenze": holidays.BASE + "baden-wuerttemberg.poly", "gesamt": dict(sum(counts.values(), Counter())),
-            "quellen": {key: dict(value) for key, value in counts.items()}}
+        visible.append(row)
+        by_source[row["src"]].append(row)
+    result = {"grenze": holidays.BASE + "baden-wuerttemberg.poly", "gesamt": districts.metrics(visible),
+              "quellen": {key: districts.metrics(rows) for key, rows in by_source.items()}}
+    if areas:
+        result.update(districts.coverage(visible, areas))
+    return result
 
 
-def _assemble(records, stats, grid, zones, spots, data, rules, now, out, *, bw=None):
+def _check_price(row):
+    """Ein alter oder unvollständiger Quellstand darf keine unbelegte Gebühr ausgeben."""
+    if row.get("f") != "no" and not any(row.get(k) for k in ("c", "cc", "fc", "t")):
+        return
+    if row.get("preisquelle") and row.get("preisstand"):
+        return
+    row.pop("profil", None)
+    row["q"] = 1
+    conflict(row, "Preisbeleg oder Quellzeit fehlt")
+
+
+def _assemble(records, stats, grid, zones, spots, data, rules, now, out, *, bw=None, areas=()):
     for key in ("radius_gesperrt", "tarif_gesperrt", "tarif_anlagen", "aliases", "stadtzonen"):
         stats.setdefault(key, 0)
     cities.apply_zones(records, zones, stats)
@@ -149,12 +158,13 @@ def _assemble(records, stats, grid, zones, spots, data, rules, now, out, *, bw=N
             row.pop("t", None)
             row.pop("profil", None)
             classify(row)
+        _check_price(row)
     doubtful_free(records, stats)
     if "build_info" in stats:
         prices.plan(data, rules, records, stats)
     _stats(records, stats)
     if bw:
-        stats["bw"] = _bw_stats(records, bw)
+        stats["bw"] = _bw_stats(records, bw, areas)
     generation = pack.write(out, records, stats, grid, zones, spots, now)
     if pack.validate(out) != generation:
         raise ValueError("Fehler bei der Paketprüfung")
@@ -190,20 +200,22 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
             stats[key] = old.get(key, 0)
     data = tariffs.load()
     grid, bw = _holidays(sources, old, get)
+    areas = districts.collect(sources, get)
     extras, zones = _cities(sources, stats, old, get)
     municipal.collect(sources, get, extras, stats)
     mb, spots = parkapi(sources, get, stats)
-    huefner.collect(sources, get, mb, data, stats)
+    huefner.collect(sources, get, mb, data, stats, osm=osm)
     municipal.station(sources, get, mb, stats)
     konstanz.collect(sources, get, osm + mb, stats)
-    extras.extend(pbw.collect(sources, get, mb, stats))
+    extras.extend(pbw.collect(sources, get, mb, stats, osm=osm))
     extras.extend(heidelberg.collect(sources, get, mb, stats))
     extras.extend(ulm.collect(sources, get, osm + mb, stats))
+    extras.extend(bw_sites.collect(sources, get, osm + mb, stats))
     rules = mapping.operator_rules(sources, get, data)
     stats["sources"] = sources.status
     stats["retry"] = sources.retry()
     stats["warnings"] = sorted(k for k, v in sources.status.items() if v["status"] != "ok" or v.get("abweichung"))
-    generation = _assemble(osm + extras + mb, stats, grid, zones, spots, data, rules, now, out, bw=bw)
+    generation = _assemble(osm + extras + mb, stats, grid, zones, spots, data, rules, now, out, bw=bw, areas=areas)
     print(f"Generation {generation} mit {stats['records']} + {stats['u_records']} Widget-Zeilen")
     for name in stats["warnings"]:
         info = sources.status[name]
@@ -215,6 +227,10 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
         print(f"::warning::Ulm: {stats['ulm_konflikte']} widersprüchliche Angaben gesperrt")
     if stats["pbw_gesperrt"]:
         print(f"PBW: {stats['pbw_gesperrt']} eingeschränkte oder gesperrte Parkangebote nur in den Details")
+    for circle in stats.get("bw", {}).get("kreise", {}).values():
+        if not circle["mit_preis"] or not circle["mit_oeffnungszeiten"]:
+            print(f"::warning::{circle['typ']} {circle['name']}: {circle['mit_preis']} mit Preis, "
+                  f"{circle['mit_oeffnungszeiten']} mit Öffnungszeiten")
     return generation
 
 

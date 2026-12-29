@@ -14,15 +14,21 @@ META = {"anbieter": "Parkraumgesellschaft Baden-Württemberg mbH", "link": URL}
 EURO = r"(\d{1,3},\d\d) ?€"
 INTERVAL = r"(?:[1-9]\d? (?:Minuten|Min\.|Stunden|Std\.)|Stunde|Std\.)"
 START = rf"(?:je angefangene {INTERVAL}|je 60 Min\.|bis 2 Stunden|Die ersten 30 Minuten|"
-START += r"1\. angefangene (?:30 Minuten|Stunde)|1\. Stunde|erste angefangene Stunde|Tagesticket pauschal|Tagespauschale:?)"
+START += r"1\. angefangene (?:30 Minuten|Stunde)|1\. Stunde|erste angefangene Stunde|Tagesticket pauschal|Tagespauschale:?|"
+START += r"1\.- 3\. angefangene Stunde je)"
 SUPPLEMENT = (r"(?:2\. angefangene 30 Minuten|je(?:de)? weitere angefangene Stunde|"
               r"Tageshöchstsatz:?(?: max\.)?|Tagesmaximum \(pro angefangener Kalendertag\)|"
-              r"Tageshöchstsatz \((?:Mo - So, )?24 Stunden\) max\.|Tagestarif \((?:Mo - ?Sa, )?24 Stunden\) max\.|"
-              r"Abend-?tarif ?\([^()]{1,42}\)(?: max\.| pauschal)?|"
-              r"Sonn(?:- und |-/ ?)(?:Feiertagstarif|Feiertag|feiertags)(?: \([^()]{1,36}\))?(?: max\.)?|"
+              r"Tageshöchstsatz \((?:Mo ?- ?So, )?24 Stunden\) max\.|Tagestarif \((?:Mo - ?Sa, )?24 Stunden\) max\.|"
+              r"24 Stunden max\.|Samstag und Sonntag Tageshöchstsatz|Sonn- und feiertags Tageshöch?satz|"
+              r"(?:Abend-?tarif|Wochenendtarif|Feiertagstarif) ?\([^()]{1,42}\):?(?: max\.| pauschal)?|"
+              r"Sonn(?:- und |-\s*/\s*)(?:Feiertagstarif|Feiertag|feiertags)(?: \([^()]{1,36}\))?(?: max\.)?|"
               r"Samstags-, Sonntags- und Feiertagstarif max\.|Wochenticket:?|Monatsticket:?|"
-              r"[1-9]\d? (?:aufeinanderfolgende )?Tage|Tageskarte zum beliebigen Ein- & Ausfahren pauschal|"
+              r"[1-9]\d? (?:aufeinanderfolgende )?Tage:?|Tageskarte zum beliebigen Ein- & Ausfahren pauschal|"
+              r"Tageskarte \(zum mehrfachen Ein-/ Ausfahren\)|"
               r"rabattierter Tageshöchstsatz für Landesbeschäftigte und Schöffen)")
+DISCOUNT = (r"\(1\. Stunde frei(?:, Thermalbadbesucher 1\. - 3\. Stunde frei)?\)|"
+            r"\(Palais Thermal Besucher 1\. - 3\. Stunde frei, danach jede angefangene Stunde " + EURO + r"\)|"
+            r"\(Besucher der Therme parken nach Rabattierung die ersten 12 Stunden kostenlos\)")
 RESTRICTION = re.compile(r"kein öffentliches Kurzparken|nur für (?:berechtigte|dienstliche|angemeldete)|"
                          r"Kurz(?:zeit)?parken für angemeld|nur für Beschäftigte|Parkerlaubnis|Kombiticket|"
                          r"nur Dauerparker|reserviert für Dauerparker", re.I)
@@ -38,7 +44,11 @@ def _text(value):
 def _lines(values):
     if not isinstance(values, list):
         raise ValueError("PBW: Textliste fehlt")
-    return [text for value in values if (text := _text(value))]
+    result = []
+    for value in values:
+        if text := _text(value):
+            result.extend(re.split(r"(?<=€)(?=Tageshöchstsatz \()", text))
+    return result
 
 
 def _opening(row, items):
@@ -65,6 +75,7 @@ def _opening(row, items):
         spec = hours.de_hours(charged[0].replace("Montag", "Mo").replace("Freitag", "Fr"))
         if len(charged) == 1 and spec:
             row["fc"] = "yes @ (" + spec + ")"
+            row.update(preisquelle=row["quelle"], preisstand=row["ts"])
         else:
             row["q"] = 1
 
@@ -73,20 +84,43 @@ def _tariff(row, items):
     """Bewahrt die Betreiberbedingungen im Text. Keine Umdeutung eines Tageslimits in 24 Stunden."""
     lines = []
     initial = None
-    for line in items:
+    for index, line in enumerate(items):
         if line.startswith("Entgeltpflichtiges Parken ") and "fc" in row:
             if hours.de_hours(line[len("Entgeltpflichtiges Parken "):].replace("Montag", "Mo").replace("Freitag", "Fr")) != row["fc"][7:-1]:
                 raise ValueError("PBW: widersprüchliche Gebührenzeiten")
             continue
+        if line == "Nutzen Sie unseren kostenlosen digitalen Parkservice.":
+            # Der kostenlose Dienst ist die Rechnungsabwicklung. Weitere Gebühren dürfen nicht verloren gehen.
+            if items[index + 1:index + 2] != ["So einfach geht´s:"] or any(
+                    "€" in item or re.search(r"\bEUR\b", item) for item in items[index + 1:]):
+                return
+            break
         if line.startswith(("Für berechtigte Nutzergruppen ", "Für berechtigte Landesbedienstete ",
                             "Nur für berechtigte Nutzergruppen ", "Tagesparken ist ein Vorteils-Tarif ")):
             # Vergünstigungen sind ein eigener Vertrag. Keine Weitergabe an Kurzparker.
             break
         if line.startswith(("Bequem vor Ausfahrt bezahlen:", "Bezahlung bis 48h nachträglich ",
+                            "Ausgefahren ohne zu bezahlen? Externer Link zur Online-Bezahlung ",
                             "Quittung vergessen?", "Externer Link ", "Alle Preisangaben inkl.",
                             "alle Preisangaben inkl.")):
             continue
-        if re.fullmatch(r"Pauschalen?:?|Zeitkarten(?::| für aufeinanderfolgende Tage:| \(Mehrtages-/ Wochenkarten\))?", line):
+        if line in ("Pauschale", "Pauschale:", "Pauschalen", "Pauschalen:", "Zeitkarten", "Zeitkarten:",
+                    "Zeitkarten für aufeinanderfolgende Tage:", "Zeitkarten (Mehrtages-/ Wochenkarten):",
+                    "Zeitkarten (Mehrtages-/ Wochenkarten)", "Zeitkarten (Wochen-/Monatskarten)"):
+            continue
+        if line == "Weitere Tarife über die vParken-App:" and initial is not None:
+            lines.append(line)
+            continue
+        if "Weitere Tarife über die vParken-App:" in lines:
+            if line == "Zeitkarten für aufeinander folgende Tage:":
+                continue
+            if line == "Vorteilstarif für berechtigte Nutzergruppen über die vParken-App":
+                break
+        if line == "Parktickets im gegenüberliegenden Parkhaus Vital Therme P2 bezahlen" and not lines:
+            row["zahlung"] = line
+            continue
+        if line == "Spartarif: Montags bis Freitags (außer Feiertage) 7-11 Uhr" and initial is not None:
+            lines.append(line)
             continue
         if limit := re.fullmatch(r"(?:Höchstparkdauer:?|maximale Parkdauer|Max\. Parkdauer für) "
                                  r"(\d+) (Min\.|Minuten|Stunden|Std\.?)", line, re.I):
@@ -95,7 +129,12 @@ def _tariff(row, items):
                 raise ValueError("PBW: widersprüchliche Höchstdauer")
             row["m"] = f"{minutes} minutes"
             continue
-        if re.fullmatch(r"\(Ausfahrt innerhalb von \d{1,2} Minuten nach Einfahrt kostenlos\)", line) and lines:
+        if initial is not None and re.fullmatch(r"\(Ausfahrt innerhalb von [1-9]\d? Minuten nach Einfahrt kostenlos\)", line):
+            lines.append(line)
+            continue
+        if initial is not None and (discount := re.fullmatch(DISCOUNT, line)):
+            if discount[1] and not 0 < cents(discount[1]) <= initial:
+                return
             lines.append(line)
             continue
         pattern = START if not lines else SUPPLEMENT
@@ -103,6 +142,8 @@ def _tariff(row, items):
             pattern += r"|Je angefangene Stunde"
         if lines and lines[0].startswith("je angefangene 12 Minuten"):
             pattern += r"|60 Minuten"
+        if lines and lines[-1].startswith("Spartarif:"):
+            pattern = r"je angefangene Stunde"
         match = re.fullmatch("(?:" + pattern + ") " + EURO, line, re.I)
         if not match:
             return
@@ -111,14 +152,16 @@ def _tariff(row, items):
             return
         if initial is None:
             initial = amount
-        elif line.startswith(("Tageshöchstsatz", "Tagesmaximum", "Tagestarif")) and amount < initial:
+        elif line.startswith(("Tageshöchstsatz", "Tagesmaximum", "Tagestarif", "24 Stunden max.")) and amount < initial:
             raise ValueError("PBW: Tageshöchstsatz unter dem Anfangspreis")
         lines.append(line)
-    if not lines or row.get("q") or row.get("nur_details"):
+    if not lines or lines[-1].startswith(("Spartarif:", "Weitere Tarife über")) or row.get("q") or row.get("nur_details"):
         return
     if len(lines) == 1 and "m" not in row and not lines[0].startswith(("Tagespauschale", "Tagesticket")):
         return
     row.update(t="; ".join(lines), preisquelle=row["quelle"], preisstand=row["ts"])
+    if row.get("zahlung"):
+        row["t"] += "; " + row["zahlung"]
     if "fc" not in row:
         row["f"] = "yes"
 
@@ -249,12 +292,26 @@ def _join(rows, mb):
                 row[k] = api[k]
 
 
-def collect(sources, get, mb, stats):
+def _check_hospital(rows, osm):
+    """Der PBW-Kartenpunkt für RKH Mühlacker liegt derzeit außerhalb des Klinikgeländes."""
+    for row in rows:
+        if row["id"] != "pbw:746":
+            continue
+        if row["ort"] == "Mühlacker" and any(
+                other.get("tags", {}).get("operator") == "RKH Krankenhaus Mühlacker" and
+                distance(row, other) <= 500 for other in osm):
+            continue
+        conflict(row, "PBW: Standort des RKH Mühlacker nicht am Klinikgelände bestätigt")
+        row.update(q=1, nur_details=True)
+
+
+def collect(sources, get, mb, stats, *, osm=()):
     rows = sources.store("pbw", lambda: parse(get(URL), sources.clock()), URL, baseline=162, metadata=META)
     if sources.status["pbw"]["status"] != "ok":
         for row in rows:
             conflict(row, "PBW-Betreiberstand nicht aktuell")
             row["q"] = 1
+    _check_hospital(rows, osm)
     _join(rows, mb)
     stats["pbw"] = len(rows)
     stats["pbw_preise"] = sum(bool(r.get("t")) and not r.get("nur_details") for r in rows)

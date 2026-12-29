@@ -78,6 +78,7 @@ jobs:
           print(f"PBW · {s['pbw']} Angebote · {s['pbw_preise']} bestätigte Tariftexte · {s['pbw_gesperrt']} gesperrt")
           print(f"Ulm · {s['ulm']} Anlagen · {s['ulm_belegung']} aktuelle Meldungen · {s['ulm_konflikte']} Konflikte")
           print(f"Hüfner · {s['huefner_preise']} Tariftexte · Konstanz · {s['konstanz_geprueft']} geprüfte Anlagen")
+          print(f"Weitere Betreiber in BW · {s['bw_betreiber']} Anlagen · {s['bw_betreiber_preise']} mit Preis")
           print(f"Ettlingen · {s['ettlingen_preise']} Automaten · Rastatt · {s['rastatt_preise']} Automaten mit Preis")
           print(f"Tarifänderungen auf main · {len(s.get('tarif_updates', []))} · "
                 f"gesperrte Radien {len(s.get('tarif_sperren', []))}")
@@ -85,6 +86,14 @@ jobs:
               bw = s["bw"]["gesamt"]
               print(f"Baden-Württemberg · {bw['eintraege']} Einträge · {bw['mit_preis']} mit Preis · "
                     f"{bw['mit_oeffnungszeiten']} mit Öffnungszeiten · {bw['konflikte']} Konflikte")
+              circles = s["bw"].get("kreise", {})
+              if circles:
+                  print()
+                  print("| Kreis | Einträge | Mit Preis | Mit Öffnungszeiten |")
+                  print("|---|---:|---:|---:|")
+                  for circle in [*circles.values(), {"typ": "", "name": "Ohne Kreis", **s["bw"]["ohne_kreis"]}]:
+                      print(f"| {circle['typ']} {circle['name']} | {circle['eintraege']} | {circle['mit_preis']} | "
+                            f"{circle['mit_oeffnungszeiten']} |")
           print()
           print("| Quelle | Status | Datensätze | Letzter Abruf |")
           print("|---|---|---:|---|")

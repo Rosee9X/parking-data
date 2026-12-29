@@ -170,6 +170,21 @@ class MobiTests(unittest.TestCase):
             row = mobidata.convert(site(**{**info, **change}), "friedrichshafen_easypark")
             self.assertNotEqual(row.get("f"), "no")
 
+    def test_friedrichshafen_parkscheibe_only_at_signed_times(self):
+        desc = "Parken mit Parkscheibe"
+        fee = desc + "; Gebührenfrei: Mo-Fr 0-8 17-24 Sa, So 0-24; Mit Parkscheibe: Mo-Fr 8-17; Parkuhr: 120 min"
+        info = {"has_fee": False, "description": desc, "fee_description": fee, "type": "ON_STREET"}
+        row = mobidata.convert(site(**info), "friedrichshafen_easypark")
+        self.assertEqual(row["d"], 1)
+        self.assertEqual(row["mc"], "120 minutes @ (Mo-Fr 08:00-17:00)")
+        self.assertEqual(row["preisstatus"], "Unbekannt")
+        self.assertTrue({"f", "fc", "c", "t", "m"}.isdisjoint(row))
+        for change in ({"has_fee": True}, {"fee_description": fee + "; 1 € pro Stunde"},
+                       {"fee_description": fee.replace("8-17", "8-25")}, {"description": "Nur für Kunden"}):
+            row = mobidata.convert(site(**{**info, **change}), "friedrichshafen_easypark")
+            self.assertNotEqual(row.get("f"), "no")
+            self.assertNotIn("parkscheibe_zeit", row)
+
     def test_explicit_opening_hours_and_closed_days(self):
         for raw, expected in (("24/7", "24/7"), ("Mo-Su 00:00-24:00", "24/7"),
                               ("Mo-Fr 06:00-23:00, Sa 06:00-23:00", "Mo-Fr 06:00-23:00; Sa 06:00-23:00"),

@@ -59,6 +59,34 @@ class BWTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             huefner._tariff(text.replace("19:00 Uhr", "24:15 Uhr"))
 
+    def test_pforzheim_address_requires_both_site_identifiers(self):
+        first = {"id": "parkapi:huefner:28", "n": "Pforzheim Stadttheater ", "cap": 244, "k": "underground",
+                 "a": 48.88954, "o": 8.70094, "f": "yes", "daten": {"address": "Am Waisenhausplatz 5, 75157 Pforzheim"}}
+        second = {"id": "parkapi:pforzheim:10", "n": "Tiefgarage Stadttheater", "cap": 244, "k": "underground",
+                  "a": 48.88991, "o": 8.70133, "f": "yes",
+                  "daten": {"address": "Tiefgarage Stadttheater Am Waisenhausplatz 5 75175 Pforzheim"}}
+        self.assertEqual(huefner._pforzheim(first, {second["id"]: second}), "Am Waisenhausplatz 5 75175 Pforzheim")
+        for change in ({"cap": 240}, {"q": 1}, {"o": 8.71}, {"n": "Parkhaus Marktplatz"}, {"f": "no"}):
+            self.assertIsNone(huefner._pforzheim(first, {second["id"]: {**second, **change}}))
+        self.assertIsNone(huefner._pforzheim(first, {}))
+        huefner._merge_pforzheim(second, {first["id"]: first}, [])
+        self.assertTrue(first["nur_details"])
+        self.assertNotIn("t", first)
+
+    def test_theatre_advance_payment_is_not_a_night_tariff(self):
+        text = ("Tagestarif 06:00 - 19:00 Uhr bis 30 Minuten kostenlos bis 45 Minuten 1,50 € "
+                "bis 60 Minuten 2,00 € jede weitere angefangene Stunde 2,00 € "
+                "Tagestarif Sonn- und Feiertag maximal 3,00 € Nachttarif 19:00 - 06:00 maximal 3,00 € "
+                "Vorauszahlung an Kasse 7 + 8 ab Einfahrtszeit 18:00 Uhr möglich. "
+                "Zwischen 18:00 und 19:00 Uhr gilt der Tagtarif. "
+                "Tageshöchstsatz maximaler Tarif pro Tag 15,00 € Dauerparkplätze")
+        price = huefner._tariff(text)
+        self.assertIn("Zwischen 18:00 und 19:00 Uhr gilt der Tagtarif", price)
+        self.assertIn("Sonn- und Feiertag maximal 3,00 €", price)
+        for wrong in ("bis 60 Minuten 1,00 €", "bis 60 Minuten 0,00 €", "bis 60 Minuten 2,00 € nur für Kunden"):
+            self.assertIsNone(huefner._tariff(text.replace("bis 60 Minuten 2,00 €", wrong)))
+        self.assertIsNone(huefner._tariff(text.replace("19:00 - 06:00", "18:00 - 06:00")))
+
     def test_official_entry_windows_and_closures(self):
         raw = city("Parkhaus Altstadt", "Einfahrt: Täglich ohne Einschränkung von 06:30 Uhr bis 01:30 Uhr "
                                        "Ausfahrt: 24 Stunden möglich")

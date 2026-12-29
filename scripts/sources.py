@@ -182,7 +182,8 @@ class Sources:
                 age = (self.date - parse_stamp(old["last_good"]).astimezone(BERLIN).date()).days
                 info.update(status="abgelaufen", last_good=old["last_good"], age_days=age)
                 return []
-            if initial and not old.get("fetched"):
+            # Einen bereits verwendeten Startbestand mit dem aktuellen Parser erneut auswerten.
+            if initial and (not old.get("fetched") or old.get("startbestand")):
                 return self._initial(name, initial, info, baseline)
             if not old.get("fetched"):
                 return []
@@ -206,7 +207,7 @@ class Sources:
         return rows
 
     def _initial(self, name, initial, info, baseline):
-        """Nur beim Ausfall ohne Vorgänger. Der echte Abrufzeitpunkt bleibt auch bei Wiederholungen erhalten."""
+        """Nur beim Ausfall ohne Live-Vorgänger. Der echte Abrufzeitpunkt bleibt erhalten."""
         try:
             rows, fetched = initial()
             captured = parse_stamp(fetched)

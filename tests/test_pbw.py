@@ -53,6 +53,43 @@ class PBWTests(unittest.TestCase):
         self.assertEqual(item["fc"], "yes @ (Mo-Fr 08:00-18:00)")
         self.assertNotIn("f", item)
 
+    def test_short_term_special_rates_and_digital_payment(self):
+        merged = ["je angefangene Stunde 0,50 €Tageshöchstsatz (Mo-So, 24 Stunden) max. 2,00 €"]
+        row = pbw._site(site(parking_rates_short_term=merged), NOW)
+        self.assertIn("24 Stunden", row["t"])
+        self.assertNotIn("c", row)
+        service = ["Nutzen Sie unseren kostenlosen digitalen Parkservice.", "So einfach geht´s:",
+                   "1. Hier einmalig registrieren."]
+        rows = ["je angefangene Stunde 1,50 €", "(Ausfahrt innerhalb von 30 Minuten nach Einfahrt kostenlos)",
+                "Tagestarif (24 Stunden) max. 10,00 €"]
+        row = pbw._site(site(parking_rates_short_term=rows + service), NOW)
+        self.assertEqual(row["t"], "; ".join(rows))
+        self.assertEqual(row["f"], "yes")
+        for extra in (service + ["Weitere 2,00 € pro Tag"], ["Nur mit Ausweis"], ["Besucher fahren kostenlos"]):
+            self.assertNotIn("t", pbw._site(site(parking_rates_short_term=rows + extra), NOW))
+
+    def test_thermal_discount_keeps_eligibility(self):
+        price = ["je angefangene Stunde 2,70 €",
+                 "(Palais Thermal Besucher 1. - 3. Stunde frei, danach jede angefangene Stunde 1,20 €)",
+                 "Tageshöchstsatz 13,00 €"]
+        row = pbw._site(site(parking_rates_short_term=price), NOW)
+        self.assertEqual(row["t"], "; ".join(price))
+        self.assertEqual(row["f"], "yes")
+        self.assertNotIn("c", row)
+        for value in ("0,00 €", "3,00 €"):
+            bad = [price[0], price[1].replace("1,20 €", value), price[2]]
+            self.assertNotIn("t", pbw._site(site(parking_rates_short_term=bad), NOW))
+
+    def test_app_only_terms_remain_labelled(self):
+        price = ["je angefangene 20 Minuten 0,50 €", "Tageshöchstsatz 8,50 €",
+                 "Weitere Tarife über die vParken-App:", "Abendtarif (Mo. - Fr.: 17.00 – 6.00 Uhr): max. 2,00 €",
+                 "Wochenendtarif (Sa. / So.: 6.00– 6.00 Uhr): max. 2,00 €",
+                 "Feiertagstarif (6.00 – 6.00 Uhr): max. 2,00 €"]
+        row = pbw._site(site(parking_rates_short_term=price), NOW)
+        self.assertIn("vParken-App:; Abendtarif", row["t"])
+        self.assertNotIn("c", row)
+        self.assertNotIn("t", pbw._site(site(parking_rates_short_term=price[:3]), NOW))
+
     def test_public_parking_only_and_effective_date(self):
         for fields in ({"additional_info": ["Aktuell reserviert für Dauerparker!"]}, {"is_locked": True},
                        {"parking_rates_short_term": ["Nur für berechtigte Nutzergruppen (z.B. Studierende)"]},
@@ -87,6 +124,20 @@ class PBWTests(unittest.TestCase):
         pbw._join([surface, garage], [other])
         self.assertNotIn("t", surface)
         self.assertEqual(surface["preisstatus"], "Konflikt")
+
+    def test_hospital_wrong_location_is_never_relocated(self):
+        anchor = {"a": 48.95082, "o": 8.85863, "tags": {"operator": "RKH Krankenhaus Mühlacker"}}
+        address = {"street": "Hermann-Hesse-Straße 34", "postal_code": "75417", "city": "Mühlacker"}
+        wrong = pbw._site(site(746, geo={"lat": 48.57024, "lng": 8.51297}, address=address), NOW)
+        pbw._check_hospital([wrong], [anchor])
+        self.assertEqual((wrong["a"], wrong["o"]), (48.57024, 8.51297))
+        self.assertTrue(wrong["nur_details"])
+        self.assertTrue({"f", "t", "c"}.isdisjoint(wrong))
+        fixed = pbw._site(site(746, geo={"lat": 48.951, "lng": 8.858}, address=address), NOW)
+        pbw._check_hospital([fixed], [anchor])
+        self.assertIn("t", fixed)
+        pbw._check_hospital([fixed], [{**anchor, "tags": {}}])
+        self.assertTrue(fixed["nur_details"])
 
     def test_format_and_coverage_guard(self):
         data = [site(i) for i in range(1, 163)] + [site(170, is_short_term=False)]

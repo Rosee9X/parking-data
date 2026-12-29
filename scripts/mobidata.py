@@ -172,6 +172,21 @@ def _fees(row, site, uid, desc, fee):
         row["f"] = "no"
 
 
+def _disc_window(row, site, uid, desc, fee):
+    """Friedrichshafen benennt die Parkscheibenpflicht und deren Frist in zwei Feldern."""
+    if uid != "friedrichshafen_easypark" or desc != "Parken mit Parkscheibe" or site.get("has_fee") is not False:
+        return False
+    match = re.fullmatch(r"Parken mit Parkscheibe; Gebührenfrei: ([^;]+); Mit Parkscheibe: ([^;]+); "
+                         r"Parkuhr: ([1-9]\d{0,3}) min", fee)
+    if not match or row.get("q") or any(k in row for k in ("m", "mc")):
+        return False
+    outside, limited = de_hours(match[1]), de_hours(match[2])
+    if not outside or not limited or outside == limited or int(match[3]) > 1440:
+        return False
+    row.update(d=1, mc=f"{match[3]} minutes @ ({limited})", parkscheibe_zeit=limited)
+    return True
+
+
 def _limits(row, uid, desc, fee):
     text = " ".join((desc, fee))
     if re.search(r"parkscheibe", text, re.I):
@@ -237,8 +252,9 @@ def convert(site, uid):
             match = re.fullmatch(r"https://(?:www\.)?openstreetmap\.org/((?:node|way|relation)/\d+)", ref["value"])
             if match:
                 row["osm_ref"] = "osm:" + match[1]
-    _fees(row, site, uid, desc, fee)
-    _limits(row, uid, desc, fee)
+    if not _disc_window(row, site, uid, desc, fee):
+        _fees(row, site, uid, desc, fee)
+        _limits(row, uid, desc, fee)
     if uid == "radolfzell" and not row.get("q") and row.get("fc"):
         # Diese Angaben beschreiben getrennte Tickets. Der Stundenpreis ist kein Tagesmaximum.
         match = re.fullmatch(r"(\d+,\d\d)€ / 1h; (\d+,\d\d)€ / Tag"

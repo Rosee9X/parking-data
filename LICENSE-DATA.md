@@ -8,6 +8,12 @@ Die automatisch erzeugten Daten stehen auf dem Branch `data`. Die Standorte und 
 
 Der [Deutschland-Auszug von Geofabrik](https://download.geofabrik.de/europe/germany.html) liefert die OSM-Objekte. Die [Geofabrik-Länderpolygone](https://download.geofabrik.de/europe/germany/) sind Grundlage des Feiertagsrasters. Die Grenzflächen wurden mit den Kacheln verschnitten.
 
+## Kreisstatistik Baden-Württemberg
+
+© [BKG](https://www.bkg.bund.de) ([Jahr des letzten Bezugs in stats.json](https://github.com/Rosee9X/parking-data/blob/data/stats.json)) [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), [Datenquellen](https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_vg_nuts.pdf).
+
+Die [Verwaltungsgebiete VG250](https://gdz.bkg.bund.de/index.php/default/open-data/wfs-verwaltungsgebiete-1-250-000-stand-01-01-wfs-vg250.html) wurden auf die Landflächen der 44 baden-württembergischen Kreise beschränkt. Aus diesen Flächen und den veröffentlichten Standorten wurden die Kreisstatistiken berechnet. Der Quellenvermerk mit dem Bezugsjahr steht in stats.json unter sources.vg250_bw.urheber.
+
 ## MobiData BW
 
 **Datenpaket: MobiData BW; NVBW**. Nahverkehrsgesellschaft Baden-Württemberg mbH. [Gebündelte Parkdaten Baden-Württemberg](https://mobidata-bw.de/dataset/gebuendelte-parkdaten-bw) unter der [Datenlizenz Deutschland – Namensnennung – Version 2.0](https://www.govdata.de/dl-de/by-2-0).
@@ -29,5 +35,7 @@ Die [ParkAPI-Quellenliste](https://api.mobidata-bw.de/park-api/api/public/v3/sou
 **PBW**. Parkraumgesellschaft Baden-Württemberg mbH, [Parkplatzverzeichnis](https://www.pbw.de/parken). Die öffentlich genannten Kurzparkangebote werden über die Anlagennummer mit der ParkAPI verknüpft. Übernommen werden Standort, Öffnungszeiten, Einschränkungen und die jeweiligen Gebühren. Die Detaildaten verweisen auf das einzelne Angebot.
 
 Weitere Betreiberangaben stammen von [Park Service Hüfner](https://www.ps-huefner.de/parken.php), der [Stadt Konstanz](https://www.konstanz.de/leben+in+konstanz/mobilitaet/parkleitsystem) und den [Stadtwerken Konstanz](https://www.stadtwerke-konstanz.de/parken-laden/parken/). Für die Automaten in Ettlingen und Rastatt gelten die in `scripts/municipal.py` verlinkten Dokumente. Die Detaildaten enthalten den jeweiligen Beleg und den Zeitpunkt des Abgleichs.
+
+Für Freudenstadt und Pforzheim werden die Kurzparkbedingungen von [Contipark](https://www.contipark.de/de/parken/freudenstadt/) ausgewertet. In Calw stammen die Standorte aus dem städtischen Verzeichnis und die Gebühren von den [Stadtwerken Calw](https://www.stadtwerke-calw.de/parkhaeuser/). In Ehingen werden die Angaben des [Parkhauses Sternplatz](https://sternplatz-ehingen.de/HOME/) mit dessen [Buchungsportal](https://sternplatz.arivo.app/garages/view/310d2b77-e152-4983-90ac-752c2eb3b26d) abgeglichen. In Mühlacker gelten die [Parkinformationen der Stadt](https://www.muehlacker.de/stadt/bauen-wirtschaft-verkehr/verkehr/parken.php) und die [Sperrmeldung der Stadt](https://www.muehlacker.de/stadt/aktuelles/meldungen/teilweise-sperrung-tiefgarage-januar-2027.php). Gespeichert werden die ausgewerteten Fakten, Fundstellen und Abrufzeiten.
 
 `tarife.json` nennt die jeweilige Tarifseite, das Prüfdatum und die Zuordnung. Gespeichert werden die ausgewerteten Gebühren und Bedingungen. Bei automatischer Übernahme enthält der Datensatz den Link zur geprüften Betreiberseite und das Abrufdatum. Die Datenlizenzen der offenen Stadtquellen gelten für deren jeweilige Datensätze.
