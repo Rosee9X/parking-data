@@ -13,7 +13,8 @@ from .common import STREET, classify
 METER_RADIUS = 80
 UTM = Transformer.from_crs(4326, 25832, always_xy=True)
 # Der Rahmen beschränkt die Suche. Für einen Preis sind die Automaten selbst maßgeblich.
-BOUNDS = {"koeln": (50.79, 6.72, 51.09, 7.24), "muenchen": (48.05, 11.39, 48.25, 11.77)}
+BOUNDS = {"koeln": (50.79, 6.72, 51.09, 7.24), "muenchen": (48.05, 11.39, 48.25, 11.77),
+          "duesseldorf": (51.10, 6.60, 51.36, 6.95), "freiburg": (47.92, 7.71, 48.09, 7.97)}
 NO_STREET = re.compile(r"parkhaus|tiefgarage|garage|parkdeck|park.?and.?ride|p\s*[+&]\s*r", re.I)
 
 
@@ -38,9 +39,9 @@ def _nearby(meters):
 
 
 def _match(row, meters):
-    if not meters or any(not meter.get("c") or not meter.get("fc") or meter.get("q") for meter in meters):
+    if not meters or any(not m.get("c") or not m.get("fc") or m.get("q") or m.get("nur_details") for m in meters):
         return "offen"
-    if len({(m["c"], m.get("e"), m["fc"], m.get("mc")) for m in meters}) != 1:
+    if len({(m["c"], m.get("e"), m["fc"], m.get("mc"), m.get("zone")) for m in meters}) != 1:
         return "widerspruechlich"
     first = meters[0]
     if row.get("fc") and row["fc"] not in (first["fc"], first["fc"][:-1] + "; PH off)"):
@@ -56,7 +57,7 @@ def _transfer(row, meters):
     row.update(c=first["c"], fc=row.get("fc", first["fc"]), preisquelle=first["preisquelle"],
                preisstand=first["preisstand"], quellenabruf=first["quellenabruf"], lizenz=first["lizenz"],
                tarifautomaten=[m["id"] for m in meters], tarifradius_m=METER_RADIUS)
-    for field in ("e", "gebuehrenordnung", "satzungsstand", "satzungsbeleg"):
+    for field in ("e", "gebuehrenordnung", "satzungsstand", "satzungsbeleg", "zone", "mindestbetrag_cent", "ticketdauer_min"):
         if field in first:
             row[field] = first[field]
     if "mc" in first:
@@ -91,7 +92,8 @@ def apply_meters(records, city, stats):
                 or any(m.get("c") != row["c"] or m.get("e") != row.get("e") for m in matches)):
             raise ValueError(f"{city}: widersprüchliche Stichprobe {row['id']}")
     stats.setdefault("strassenpreise", {})[city] = {
-        **counts, "automaten": len(meters), "automaten_mit_preis": sum("c" in row for row in meters),
+        **counts, "automaten": len(meters), "automaten_mit_preis": sum("c" in row and not row.get("nur_details") for row in meters),
+        "automaten_gesperrt": sum(bool(row.get("nur_details")) for row in meters),
         "stichprobe": [row["id"] for row in sample]}
 
 

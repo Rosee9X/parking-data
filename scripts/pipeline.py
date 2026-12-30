@@ -14,7 +14,7 @@ import shapely
 from shapely.geometry import shape
 
 from . import apcoa, bw_sites, cities, districts, ellwangen, heidelberg, holidays, huefner, konstanz
-from . import mapping, mobidata, municipal, munich, pack, pbw, prices, regional, streets, stuttgart, tariffs, ulm
+from . import mapping, meters, mobidata, municipal, munich, pack, pbw, prices, regional, streets, stuttgart, tariffs, ulm
 from .build_tiles import blocked, doubtful_free, osm_records, restricted_rule
 from .common import classify, conflict, day_charge, parse_stamp, stamp, tile_keys
 from .sources import Sources, check_count, fetch, parkapi
@@ -182,8 +182,9 @@ def _assemble(records, stats, grid, zones, spots, data, rules, now, out, *, bw=N
         stats.setdefault(key, 0)
     cities.apply_zones(records, [z for z in zones if z["src"] in ("berlin", "karlsruhe_flaechen")], stats)
     mapping.apply(records, data, rules, now, stats)
-    if "koeln" in stats.get("sources", {}):
-        streets.apply_meters(records, "koeln", stats)
+    for city in ("koeln", "duesseldorf", "freiburg"):
+        if city in stats.get("sources", {}):
+            streets.apply_meters(records, city, stats)
     # Auch ein wiederverwendeter Quellstand aus der Zeit vor der strengeren Prüfung muss sicher sein.
     for row in records:
         if row["src"] == "osm" and (blocked(row.get("tags", {})) or restricted_rule(row.get("tags", {}))):
@@ -256,6 +257,9 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
     mb, spots = parkapi(sources, get, stats)
     stuttgart.collect(sources, get, osm, stats)
     zones.extend(munich.collect(sources, get, osm, stats))
+    machines, meter_zones = meters.collect(sources, get)
+    extras.extend(machines)
+    zones.extend(meter_zones)
     apcoa.collect(sources, get, mb, data, stats)
     ellwangen.collect(sources, get, mb, osm, stats)
     huefner.collect(sources, get, mb, data, stats, osm=osm)
