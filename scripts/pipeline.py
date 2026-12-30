@@ -110,6 +110,8 @@ def _cities(sources, stats, previous, get):
         if name == "hamburg" and info["status"] != "ok":
             archive = sources.store("hamburg_archiv", lambda: cities.hamburg_archive(get, stamp(sources.now)),
                                     cities.HH_CATALOG, baseline=120, metadata={"rolle": "Standorte ohne Preis"})
+            if not archive:
+                archive = sources.historical_locations("hamburg_archiv", cities.hamburg_archive_start)
             if archive:
                 sources.status["hamburg_archiv"].update(url=archive[0]["archiv"], quellstand=archive[0]["ts"])
             stats["hamburg_archiv"] = len(archive) if not data else 0

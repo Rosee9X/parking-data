@@ -105,6 +105,32 @@ class CityTests(unittest.TestCase):
                     self.assertTrue(all(r["layer"] == "u" and not {"c", "t", "f"} & r.keys() for r in rows))
                 prev, old = out, {"sources": src.status}
 
+    def test_hamburg_offline_archive_keeps_original_date_and_never_renews_prices(self):
+        def offline(url):
+            raise TimeoutError("offline")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prev, old = Path(tmp), {}
+            for when, active in [("2026-12-30", 0), ("2027-01-18", 0), ("2027-01-19", 120), ("2027-03-01", 120)]:
+                out = Path(tmp, when)
+                now = datetime.fromisoformat(when + "T08:00:00+01:00")
+                src = sources.Sources(prev, out, now, old)
+                stats = defaultdict(int)
+                rows, _ = pipeline._cities(src, stats, old, offline)
+                info = src.status["hamburg_archiv"]
+                self.assertEqual((info["status"], info["quellstand"], info["count"]), ("archiv", "2026-05-20", 120))
+                self.assertNotIn("fetched", info)
+                self.assertIn("hamburg_archiv", src.retry())
+                self.assertEqual(stats["hamburg_archiv"], active)
+                self.assertEqual(len(rows), active or 133)
+                if active:
+                    self.assertEqual(src.status["hamburg"]["status"], "abgelaufen")
+                    self.assertTrue(all(r["layer"] == "u" and r["q"] and r["ts"] == "2026-05-20"
+                                        and not {"c", "t", "f", "fc", "cc", "rt", "profil"} & r.keys() for r in rows))
+                else:
+                    self.assertEqual(src.status["hamburg"]["fetched"], "2026-12-28T11:30:51Z")
+                prev, old = out, {"sources": src.status}
+
     def test_berlin_polygon_holes_dates_and_mixed_prices(self):
         ring = [[13.38, 52.51], [13.41, 52.51], [13.41, 52.53], [13.38, 52.53], [13.38, 52.51]]
         hole = [[13.39, 52.515], [13.4, 52.515], [13.4, 52.52], [13.39, 52.52], [13.39, 52.515]]

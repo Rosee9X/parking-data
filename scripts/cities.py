@@ -23,6 +23,7 @@ HH_URL = ("https://geodienste.hamburg.de/wfs_parkhaeuser?service=WFS&version=1.1
           "&typeName=de.hh.up:parkhaeuser&outputFormat=application/geo%2Bjson&srsName=EPSG:4326")
 HH_HITS = HH_URL.split("&outputFormat")[0] + "&resultType=hits"
 HH_START = Path(__file__).with_name("hamburg-2026-12-28.json")
+HH_ARCHIVE_START = Path(__file__).with_name("hamburg-archiv-2026-05-20.json")
 HH_CATALOG = "https://suche.transparenz.hamburg.de/dataset/parkhaeuser-hamburg17"
 HH_ARCHIVE = "https://archiv.transparenz.hamburg.de/hmbtgarchive/HMDK/parkhaeuser_json_255591_snap_7.zip"
 BE_URL = ("https://gdi.berlin.de/services/wfs/parkraumbewirtschaftung?service=WFS&version=2.0.0&request=GetFeature"
@@ -188,6 +189,20 @@ def hamburg_archive(fetch, now):
             raise ValueError("Zu großes Hamburger Archiv")
         data = json.loads(archive.read(info))
         date = datetime(*info.date_time).date().isoformat()
+    return _hamburg_archive_rows(data, date, url)
+
+
+def hamburg_archive_start():
+    """Der feste Archivstand enthält ausschließlich ID, Namen, Art und Koordinaten."""
+    data = json.loads(HH_ARCHIVE_START.read_bytes())
+    _features(data, count=120)
+    rows = _hamburg_archive_rows(data, "2026-05-20", HH_ARCHIVE)
+    if len(rows) != 120 or any(not row["n"] for row in rows):
+        raise ValueError("Hamburg: unvollständiges Standortarchiv")
+    return rows
+
+
+def _hamburg_archive_rows(data, date, url):
     rows = []
     for f in _features(data, len(data["features"])):
         if not f["geometry"]:

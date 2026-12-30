@@ -226,6 +226,23 @@ class Sources:
         _snapshot(self.out, name).write_bytes(raw)
         return rows
 
+    def historical_locations(self, name, load):
+        """Nur historische Standorte in u/. Ein Archiv ist kein neuer Abruf des Live-Bestands."""
+        info = self.status[name]
+        try:
+            rows = load()
+            if any(row["src"] != name or row["layer"] != "u" or not row["q"] or not row["ts"]
+                   or row["preisstatus"] != "Unbekannt" or {"f", "fc", "c", "cc", "t", "profil", "rt"} & row.keys()
+                   for row in rows):
+                raise ValueError("Ungültiges Standortarchiv")
+            raw, counts = _checked(rows, name, {}, 0)
+        except SOURCE_ERRORS as error:
+            info["error"] += f" / Standortarchiv: {error}"
+            return []
+        info.update(counts, status="archiv", startbestand=True)
+        _snapshot(self.out, name).write_bytes(raw)
+        return rows
+
     def retry(self):
         return [name for name, info in self.status.items() if info["status"] not in ("ok", "konflikt")]
 
