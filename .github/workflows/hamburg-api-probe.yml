@@ -1,0 +1,31 @@
+name: Hamburg API prüfen
+on:
+  push:
+    branches: [review/hamburg-api-probe]
+    paths: [.github/workflows/hamburg-api-probe.yml]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Öffentliche Dienste aus dem Runner prüfen
+        run: |
+          python3 - <<'PY'
+          from urllib.request import urlopen, Request
+          from urllib.error import HTTPError, URLError
+          for url in (
+              "https://api.hamburg.de/datasets/v1/parkhaeuser",
+              "https://api.hamburg.de/datasets/v1/parkraum",
+              "https://geodienste.hamburg.de/HH_WFS_Parkscheinautomaten?SERVICE=WFS&REQUEST=GetCapabilities",
+              "https://geodienste.hamburg.de/wfs_parkhaeuser?service=WFS&request=GetCapabilities",
+          ):
+              try:
+                  request = Request(url, headers={"User-Agent": "parking-data (https://github.com/Rosee9X/parking-data)"})
+                  with urlopen(request, timeout=15) as result:
+                      print(url, result.status, result.headers.get_content_type(), len(result.read(2048)))
+              except HTTPError as error:
+                  print(url, "HTTP", error.code)
+              except (OSError, URLError) as error:
+                  print(url, type(error).__name__, str(error)[:120])
+          PY
