@@ -14,7 +14,7 @@ import shapely
 from shapely.geometry import shape
 
 from . import apcoa, bw_sites, cities, districts, ellwangen, heidelberg, holidays, huefner, konstanz
-from . import mapping, mobidata, municipal, pack, pbw, prices, regional, streets, stuttgart, tariffs, ulm
+from . import mapping, mobidata, municipal, munich, pack, pbw, prices, regional, streets, stuttgart, tariffs, ulm
 from .build_tiles import blocked, doubtful_free, osm_records, restricted_rule
 from .common import classify, conflict, day_charge, parse_stamp, stamp, tile_keys
 from .sources import Sources, check_count, fetch, parkapi
@@ -180,7 +180,7 @@ def _check_price(row):
 def _assemble(records, stats, grid, zones, spots, data, rules, now, out, *, bw=None, areas=()):
     for key in ("radius_gesperrt", "tarif_gesperrt", "tarif_anlagen", "aliases", "stadtzonen"):
         stats.setdefault(key, 0)
-    cities.apply_zones(records, zones, stats)
+    cities.apply_zones(records, [z for z in zones if z["src"] in ("berlin", "karlsruhe_flaechen")], stats)
     mapping.apply(records, data, rules, now, stats)
     if "koeln" in stats.get("sources", {}):
         streets.apply_meters(records, "koeln", stats)
@@ -255,6 +255,7 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
     municipal.collect(sources, get, extras, stats)
     mb, spots = parkapi(sources, get, stats)
     stuttgart.collect(sources, get, osm, stats)
+    zones.extend(munich.collect(sources, get, osm, stats))
     apcoa.collect(sources, get, mb, data, stats)
     ellwangen.collect(sources, get, mb, osm, stats)
     huefner.collect(sources, get, mb, data, stats, osm=osm)

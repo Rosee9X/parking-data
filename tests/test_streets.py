@@ -87,3 +87,6 @@ class StreetTests(unittest.TestCase):
                 street(fc="yes @ (invalid)"), street(nur_details=True)]
         self.assertEqual(streets.coverage(rows), {"mit_preis": 1, "ohne_preis": 2, "zugang_offen": 1,
                                                   "bedingung_offen": 1})
+        self.assertTrue(streets._tuesday("no @ (23:00-33:00; Su; PH)"))
+        self.assertTrue(streets._tuesday("no @ 23:00-09:00, Su,PH"))
+        self.assertIsNone(streets._tuesday("no @ (23:00-09:00; Su; PH; residents)"))

@@ -13,13 +13,13 @@ from .common import STREET, classify
 METER_RADIUS = 80
 UTM = Transformer.from_crs(4326, 25832, always_xy=True)
 # Der Rahmen beschränkt die Suche. Für einen Preis sind die Automaten selbst maßgeblich.
-BOUNDS = {"koeln": (50.79, 6.72, 51.09, 7.24)}
+BOUNDS = {"koeln": (50.79, 6.72, 51.09, 7.24), "muenchen": (48.05, 11.39, 48.25, 11.77)}
 NO_STREET = re.compile(r"parkhaus|tiefgarage|garage|parkdeck|park.?and.?ride|p\s*[+&]\s*r", re.I)
 
 
 def public_street(row):
     return (row["src"] == "osm" and row.get("k") in STREET and not row.get("pr")
-            and not row.get("nur_details") and not row.get("q") and not row.get("fq")
+            and not row.get("nur_details") and row.get("layer") != "u" and not row.get("q") and not row.get("fq")
             and row.get("preisstatus") != "Konflikt" and not row.get("d")
             and not NO_STREET.search(row.get("n", "") + " " + row.get("tags", {}).get("operator", "")))
 
@@ -98,6 +98,9 @@ def apply_meters(records, city, stats):
 @lru_cache(maxsize=2048)
 def _tuesday(condition):
     """Dienstag 11–12 Uhr ohne Feiertag. Unlesbare Bedingungen separat zählen."""
+    # Häufige OSM-Schreibweisen für das Münchner freie Nacht- und Wochenendfenster.
+    if re.fullmatch(r"no @ \(?(?:18|23):00-(?:09|33):00[,;]\s*Su[,;]\s*PH\)?", condition):
+        return True
     match = re.fullmatch(r"(yes|no) @ \(([^()]+)\)", condition)
     if not match:
         return None
@@ -144,7 +147,7 @@ def coverage(records):
             if value is None:
                 counts["bedingung_offen"] += 1
                 continue
-            if not value or row["fc"].startswith("no @") and row.get("f") != "yes":
+            if not value or (row["fc"].startswith("no @") and row.get("f") != "yes"):
                 continue
         counts["mit_preis" if row.get("c") or row.get("t") else "ohne_preis"] += 1
     return dict(counts)
