@@ -1,0 +1,44 @@
+name: Düsseldorf Datenprobe
+on:
+  push:
+    branches: [review/duesseldorf-datenprobe]
+    paths: [.github/workflows/duesseldorf-datenprobe.yml]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Amtliche Parkscheinautomaten prüfen
+        run: |
+          python3 - <<'PY'
+          from urllib.request import urlopen, Request
+          from urllib.error import HTTPError, URLError
+          from pathlib import Path
+          import json, hashlib
+          for name, url in (
+              ("dataset.html", "https://opendata.duesseldorf.de/dataset/standorte-der-parkscheinautomaten-im-stadtgebiet-der-landeshauptstadt-d%C3%BCsseldorf"),
+              ("meters.geojson", "https://opendata.duesseldorf.de/sites/default/files/parkscheinautomaten_2026.geojson"),
+              ("meters.csv", "https://opendata.duesseldorf.de/sites/default/files/parkscheinautomaten_2026.csv"),
+          ):
+              try:
+                  request = Request(url, headers={"User-Agent": "parking-data (https://github.com/Rosee9X/parking-data)"})
+                  with urlopen(request, timeout=25) as result:
+                      data = result.read(8 * 1024 * 1024 + 1)
+                      if not data or len(data) > 8 * 1024 * 1024:
+                          raise ValueError("Dateigröße")
+                      if name.endswith(".geojson"):
+                          print("Datensätze", len(json.loads(data)["features"]))
+                      print(name, result.status, len(data), hashlib.sha256(data).hexdigest())
+                      Path("official").mkdir(exist_ok=True)
+                      Path("official", name).write_bytes(data)
+              except (OSError, ValueError, KeyError) as error:
+                  print(name, type(error).__name__, str(error)[:120])
+          PY
+      - name: Amtliche Daten für die Offline-Prüfung bereitstellen
+        if: hashFiles('official/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: duesseldorf
+          path: official/
+          retention-days: 1
