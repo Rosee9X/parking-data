@@ -172,6 +172,8 @@ def _validate_tiles(out, stats):
                         ids.add(row["id"])
                     if row.get("f") == "no" and any(k in row for k in ("fc", "c", "cc", "t", "q", "fq")):
                         raise ValueError(f"Gratis-Konflikt in {path}")
+                    if "e" in row and (row["e"] != "ab" or not (row.get("c") or row.get("t"))):
+                        raise ValueError(f"Ungültiger Mindestpreis in {path}")
                     if stats.get("preispruefung", 1) >= 2 and row.get("q") and any(k in row for k in ("c", "t")):
                         raise ValueError(f"Preis trotz unklarer Nutzung in {path}")
                     if layer == "u" and any(k in row for k in ("f", "fc", "c", "cc", "t")):

@@ -8,8 +8,8 @@ STEP = 20
 BBOX = (47.2, 5.8, 55.1, 15.1)
 MAX_BYTES = 450_000
 STREET = {"lane", "street_side", "on_kerb", "half_on_kerb"}
-PRICE = ("f", "fc", "c", "cc", "t")
-LEGACY = frozenset("a o n k f fc c cc h m mc d s q pr mb i ty t cap rt fq so".split())
+PRICE = ("f", "fc", "c", "cc", "t", "e")
+LEGACY = frozenset("a o n k f fc c cc h m mc d s q pr mb i ty t cap rt fq so e".split())
 
 
 def tile_keys():

@@ -78,6 +78,12 @@ jobs:
                 f"Stuttgart-City · {s['stuttgart_city_preise']} mit Preis")
           print(f"Köln · {s['koeln_meters']} Automaten · {s['koeln_preise']} mit Preis · "
                 f"Listenstand {s['sources']['koeln'].get('quellstand', '–')}")
+          for city, values in s["strassenpreise"].items():
+              print(f"{city} · {values['zugeordnet']} zugeordnet · {values['offen']} offen · "
+                    f"{values['widerspruechlich']} widersprüchlich")
+          prices = s["preisabdeckung"]["deutschland"]
+          print(f"Di 11–12 Uhr · {prices['mit_preis']} mit Preis · {prices['ohne_preis']} ohne Preis · "
+                f"{prices['bedingung_offen']} unklare Zeitbedingungen · {prices['zugang_offen']} unklare Zugänge")
           print(f"Hamburg · {s['hamburg_garages']} Anlagen · {s['hamburg_archiv']} Archivstandorte aktiv")
           print(f"Einzelne Tagespreise in c · {s['tagestarife']}")
           print(f"Größte Kachel {s['largest_tile_bytes']} Bytes · Zusatzseiten {len(s['overflow'])}")

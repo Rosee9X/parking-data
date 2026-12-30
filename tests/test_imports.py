@@ -53,6 +53,16 @@ class OsmTests(unittest.TestCase):
         self.assertTrue(all(row["q"] and "f" not in row for row in rows[1:]))
         self.assertEqual(rows[2]["tags"]["motor_vehicle:conditional"], "no @ (Mo)")
 
+    def test_reserved_parking_is_not_public(self):
+        base = {"amenity": "parking", "parking": "street_side", "fee": "yes"}
+        lots = [feature("n" + str(i), dict(base, parking_space=value))
+                for i, value in enumerate(("disabled", "charging", "taxi", "car_sharing", "residents"))]
+        lots.extend([feature("n6", dict(base, **{"restriction:conditional": "no_stopping @ (Mo)"})),
+                     feature("n7", dict(base, **{"access:conditional": "yes @ residents"})),
+                     feature("n8", dict(base, capacity="5", **{"capacity:disabled": "1"}))])
+        rows, _ = osm(lots)
+        self.assertEqual([r["id"] for r in rows if not r.get("nur_details")], ["osm:node/8"])
+
     def test_only_disabled_spaces_are_excluded_even_without_total_capacity(self):
         base = {"amenity": "parking", "parking": "street_side", "fee": "no", "access": "yes", "capacity:disabled": "2"}
         lots = [feature("n1686337257", dict(base, description="2 Rolliparkplätze")),
@@ -116,6 +126,7 @@ class OsmTests(unittest.TestCase):
         self.assertEqual(rows[2]["mc"], "1 hour @ (Mo)")
         self.assertEqual(rows[4]["f"], "yes")
         self.assertEqual(rows[5]["q"], 1)
+        self.assertTrue(rows[5]["nur_details"])
         self.assertNotIn("f", rows[5])
 
     def test_warning_requires_two_different_neighbours(self):
@@ -281,6 +292,7 @@ class MobiTests(unittest.TestCase):
         self.assertEqual(row["q"], 1)
         self.assertNotIn("f", row)
         self.assertEqual(row["daten"]["restrictions"], restrictions)
+        self.assertTrue(row["nur_details"])
         self.assertEqual(row["mc"], "120 minutes @ (Mo-Sa 09:00-20:00)")
 
     def test_no_paid_assumptions_from_survey(self):

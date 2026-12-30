@@ -85,10 +85,10 @@ def _restrictions(row, site, uid):
         hours = restriction.get("hours")
         count = restriction.get("capacity")
         whole = count is None or not cap or count >= cap
-        if whole and kind in GROUP_ONLY and not hours:
+        if whole and kind in GROUP_ONLY | {"RESIDENT", "CUSTOMER"} and not hours:
             return False
-        if kind in ("RESIDENT", "CUSTOMER") and whole and not hours:
-            return False
+        if whole and hours and kind in GROUP_ONLY | {"RESIDENT"}:
+            row["nur_details"] = True
         if kind and (whole or hours):
             row["q"] = 1
         if restriction.get("max_stay"):

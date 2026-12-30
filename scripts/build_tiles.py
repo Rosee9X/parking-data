@@ -32,6 +32,10 @@ SHAKY_NAME = re.compile(r"kunden|nur f(ü|ue)r|mitarbeiter|personal|besucher|sch
                         r"toom|dm\b|rossmann|mcdonald|burger king", re.I)
 NOT_CAR_NAME = re.compile(r"^bus\b|busparkplatz|reisebus|\bbusse\b|behinderten|rollstuhl|wohnmobil|lkw|e-auto|elektro|ladestation", re.I)
 DISABLED_ONLY = re.compile(r"(?:(\d+)\s*)?(?:Rolli|Rollstuhl|Behinderten)[ -]?(?:park|stell)pl(?:atz|ätze)\.?", re.I)
+RESERVED = {"disabled", "charging", "charging_only", "taxi", "car_sharing", "carsharing", "residents",
+            "resident", "loading", "loading_only", "no_parking", "no_stopping", "no_standing", "fire_lane"}
+RESTRICTED_RULE = re.compile(r"\b(?:no_parking|no_stopping|no_standing|loading_only|charging_only|"
+                             r"residents?|disabled|taxi|car_?sharing|fire_lane)\b", re.I)
 PR_NAME = re.compile(r"\bP\s*\+\s*R\b|park\s*(&|and|\+)\s*ride", re.I)
 KEEP = {"name": "n", "parking": "k", "fee": "f", "fee:conditional": "fc", "charge": "c", "charge:conditional": "cc",
         "opening_hours": "h", "maxstay": "m", "maxstay:conditional": "mc", "addr:street": "s"}
@@ -68,6 +72,11 @@ def blocked(tags):
     value = access(tags)
     if value in BAD or tags.get("restriction") in BANNED:
         return True
+    if any(tags.get(k) in RESERVED for k in ("parking_space", "parking", "restriction", "parking:restriction",
+                                            "parking:condition", "parking:condition:default", "old", "old:default")):
+        return True
+    if any(tags.get(k) in ("designated", "only") for k in ("car_sharing", "carsharing", "taxi", "charging", "disabled")):
+        return True
     if tags.get("parking:condition") in BAD | BANNED:
         return True
     if _disabled_only(tags) or (tags.get("capacity") and tags["capacity"] == tags.get("capacity:charging")):
@@ -75,6 +84,12 @@ def blocked(tags):
     if any(tags.get(k) in ("designated", "only") for k in ("bus", "coach", "access:disabled")):
         return True
     return bool(NOT_CAR_NAME.search(tags.get("name", "")))
+
+
+def restricted_rule(tags):
+    return any(RESTRICTED_RULE.search(tags.get(k, "")) for k in
+               ("restriction:conditional", "parking:restriction:conditional", "access:conditional",
+                "vehicle:conditional", "motor_vehicle:conditional", "motorcar:conditional"))
 
 
 def shaky(tags):
@@ -204,6 +219,8 @@ def _record(fid, pos, tags, fetched):
         row["mc" if span else "m"] = f"{limit} @ ({span})" if span else limit
     if shaky(tags):
         row["q"] = 1
+    if restricted_rule(tags):
+        row.update(q=1, nur_details=True)
     if tags.get("park_ride") not in (None, "no") or PR_NAME.search(tags.get("name", "")):
         row["pr"] = 1
     _price(row, tags)

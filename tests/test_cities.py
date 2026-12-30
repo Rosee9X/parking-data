@@ -254,11 +254,12 @@ class CityTests(unittest.TestCase):
             cities.koeln_file('<a href="https://invalid.de/parkscheinautomat_2027-01.csv">')
 
     def test_koeln_only_explicit_new_rates_during_conversion(self):
-        rows = [{"ts": "2026-12", "c": price, "fc": "yes @ (Mo-Sa 09:00-23:00)", "freiticket": {"minuten": 15}}
+        rows = [{"ts": "2026-12", "c": price, "fc": "yes @ (Mo-Sa 09:00-23:00)"}
                 for price in ("0.50 EUR/6 minutes", "0.25 EUR/6 minutes", "1.00 EUR/15 minutes")]
-        self.assertEqual(cities.koeln_prices(rows, datetime(2026, 12, 30).date()), 1)
-        self.assertEqual([r.get("c") for r in rows], ["0.50 EUR/6 minutes", "0.25 EUR/6 minutes", None])
-        self.assertNotIn("freiticket", rows[-1])
+        proof = {"ts": NOW, "sha256": cities.KOELN_SHA}
+        self.assertEqual(cities.koeln_prices(rows, datetime(2026, 12, 30).date(), proof), 0)
+        self.assertEqual([r.get("c") for r in rows], ["0.50 EUR/6 minutes", "0.25 EUR/6 minutes", "1.00 EUR/15 minutes"])
+        self.assertEqual([r.get("e") for r in rows], [None, None, "ab"])
 
     def test_karlsruhe_consistent_price_table(self):
         p = {"id": 31, "gemeinde": "Karlsruhe", "standort": "Douglasstraße 32", "stand": NOW,

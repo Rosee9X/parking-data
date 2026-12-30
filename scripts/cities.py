@@ -5,6 +5,7 @@ import json
 import re
 import zipfile
 from datetime import date, datetime
+from hashlib import sha256
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -34,6 +35,8 @@ KOELN = "https://www.offenedaten-koeln.de/dataset/parkscheinautomaten-koeln"
 KOELN_GOV = "https://data.gov.de/suche/daten/parkscheinautomaten-in-koeln"
 KOELN_ORDER = "https://www.stadt-koeln.de/mediaasset/content/bekanntmachungen/2026/2026.12.18_0257-01_parkgebuehrenordnung.pdf"
 KOELN_CHANGE = date(2026, 12, 19)
+KOELN_SHA = "5ca62d1ffd2837d2dc2722a4edef24efca710e2828fda96928a2592f818a8a95"
+KOELN_LICENSE = "https://www.govdata.de/dl-de/zero-2-0"
 BIELEFELD = ("https://bielefeld01.de/md/WFS/parkplaetze/01?OUTPUTFORMAT=text%2Fcsv&REQUEST=GetFeature"
              "&SERVICE=WFS&SRSNAME=EPSG%3A4326&TYPENAME=parkplaetze_p&VERSION=1.1.0")
 KA_URL = ("https://mobil.trk.de/geoserver/TBA/ows?service=WFS&version=1.0.0&request=GetFeature"
@@ -321,16 +324,39 @@ def koeln(fetch, now):
     return rows
 
 
-def koeln_prices(rows, today):
-    """Die Tarifumstellung erfolgt je Automat. Ein älterer Stand belegt weiterhin den Standort."""
+def koeln_order(fetch, now):
+    if sha256(fetch(KOELN_ORDER)).hexdigest() != KOELN_SHA:
+        raise ChangedTariff("Köln: Gebührenordnung geändert")
+    return [{"id": "satzung:koeln", "ts": now, "quelle": KOELN_ORDER, "sha256": KOELN_SHA}]
+
+
+def _koeln_special(data):
+    street = data.get("aufstellort", "")
+    return ("Zoobrücke links" in street or
+            (street.startswith(("Riehler Str.", "Riehler Straße"))
+             and {data.get("abschnitt_von"), data.get("abschnitt_bis")} == {"Frohngasse", "An der Schanz"}))
+
+
+def koeln_prices(rows, today, proof=None):
+    """Während der Umstellung nur belegte Untergrenzen für den normalen Kurzzeittarif ausgeben."""
     withheld = 0
     for row in rows:
-        if today < KOELN_CHANGE or row["ts"] > "2026-12":
+        if today < KOELN_CHANGE:
             continue
-        # Ein ausdrücklich ausgewiesener neuer Takt ist bereits in einer Dezemberliste eindeutig.
-        if row["ts"] == "2026-12" and row.get("c") in ("0.50 EUR/6 minutes", "0.25 EUR/6 minutes"):
-            continue
-        for field in ("c", "freiticket", "tagesticket"):
+        data = row.get("daten", {})
+        special = _koeln_special(data)
+        if proof and special:
+            row["sondertarif"] = {"cent": 600, "minuten": 720, "quelle": KOELN_ORDER,
+                                 "hinweis": "Nach Umstellung des Automaten"}
+        if proof and not special and not row.get("freiticket") and not row.get("tagesticket"):
+            row.update(gebuehrenordnung=KOELN_ORDER, satzungsstand=proof["ts"], satzungsbeleg=proof["sha256"])
+            if row["ts"] >= "2026-12" and row.get("c") in ("0.50 EUR/6 minutes", "0.25 EUR/6 minutes"):
+                continue
+            if row.get("c") in ("1.00 EUR/15 minutes", "0.50 EUR/15 minutes"):
+                row["e"] = "ab"
+                classify(row)
+                continue
+        for field in ("c", "freiticket", "tagesticket", "e"):
             row.pop(field, None)
         row.update(gebuehrenordnung=KOELN_ORDER, hinweis="Köln: aktueller Betrag am Automaten offen")
         classify(row)

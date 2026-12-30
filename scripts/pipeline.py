@@ -14,8 +14,8 @@ import shapely
 from shapely.geometry import shape
 
 from . import apcoa, bw_sites, cities, districts, ellwangen, heidelberg, holidays, huefner, konstanz
-from . import mapping, mobidata, municipal, pack, pbw, prices, regional, stuttgart, tariffs, ulm
-from .build_tiles import _disabled_only, doubtful_free, osm_records
+from . import mapping, mobidata, municipal, pack, pbw, prices, regional, streets, stuttgart, tariffs, ulm
+from .build_tiles import blocked, doubtful_free, osm_records, restricted_rule
 from .common import classify, conflict, day_charge, parse_stamp, stamp, tile_keys
 from .sources import Sources, check_count, fetch, parkapi
 
@@ -102,9 +102,14 @@ def _cities(sources, stats, previous, get):
                         zone["feiertagsquelle"] = holidays_mitte[0]["quelle"]
         if name == "koeln" and data:
             info["quellstand"] = data[0]["ts"]
+            info.update(lizenz="dl-de/zero-2-0", lizenz_url=cities.KOELN_LICENSE, urheber="Stadt Köln")
             if data[0].get("preisquelle"):
                 info["link"] = data[0]["preisquelle"]
-            stats["koeln_preise_offen"] = cities.koeln_prices(data, sources.date)
+            for row in data:
+                row.update(quellenabruf=info["fetched"], lizenz=cities.KOELN_LICENSE)
+            proof = sources.store("satzung:koeln", lambda: cities.koeln_order(get, stamp(sources.clock())),
+                                  cities.KOELN_ORDER, metadata={"urheber": "Stadt Köln", "rolle": "Gebührenordnung"})
+            stats["koeln_preise_offen"] = cities.koeln_prices(data, sources.date, proof[0] if proof else None)
             if stats["koeln_preise_offen"]:
                 info.update(abweichung=True, error="Köln: Tarife werden je Automat umgestellt")
         if name == "hamburg" and info["status"] != "ok":
@@ -177,14 +182,17 @@ def _assemble(records, stats, grid, zones, spots, data, rules, now, out, *, bw=N
         stats.setdefault(key, 0)
     cities.apply_zones(records, zones, stats)
     mapping.apply(records, data, rules, now, stats)
+    if "koeln" in stats.get("sources", {}):
+        streets.apply_meters(records, "koeln", stats)
     # Auch ein wiederverwendeter Quellstand aus der Zeit vor der strengeren Prüfung muss sicher sein.
     for row in records:
-        if row["src"] == "osm" and _disabled_only(row.get("tags", {})):
+        if row["src"] == "osm" and (blocked(row.get("tags", {})) or restricted_rule(row.get("tags", {}))):
             row.update(nur_details=True, q=1)
-            conflict(row, "Stellplätze ausschließlich für Menschen mit Behinderung")
+            conflict(row, "Nutzungsbeschränkung oder Parkverbot")
         if row.get("q") and ("c" in row or "t" in row):
             row.pop("c", None)
             row.pop("t", None)
+            row.pop("e", None)
             row.pop("profil", None)
             classify(row)
         if row.get("t") and not row.get("c"):
@@ -194,6 +202,11 @@ def _assemble(records, stats, grid, zones, spots, data, rules, now, out, *, bw=N
     if "build_info" in stats:
         prices.plan(data, rules, records, stats)
     _stats(records, stats)
+    stats["preisabdeckung"] = {"zeit": "Di 11:00–12:00 ohne Feiertag", "deutschland": streets.coverage(records)}
+    for city, city_stats in stats.get("strassenpreise", {}).items():
+        south, west, north, east = streets.BOUNDS[city]
+        city_stats["abdeckung"] = streets.coverage(row for row in records
+                                                    if south < row["a"] < north and west < row["o"] < east)
     if bw:
         stats["bw"] = _bw_stats(records, bw, areas)
     generation = pack.write(out, records, stats, grid, zones, spots, now)
