@@ -78,6 +78,10 @@ jobs:
           print(f"PBW · {s['pbw']} Angebote · {s['pbw_preise']} bestätigte Tariftexte · {s['pbw_gesperrt']} gesperrt")
           print(f"Ulm · {s['ulm']} Anlagen · {s['ulm_belegung']} aktuelle Meldungen · {s['ulm_konflikte']} Konflikte")
           print(f"Hüfner · {s['huefner_preise']} Tariftexte · Konstanz · {s['konstanz_geprueft']} geprüfte Anlagen")
+          print(f"APCOA in BW · {s['apcoa_anzahl']} bestätigte Seiten · {s['apcoa_preise']} mit Preis · "
+                f"{s['apcoa_gesperrt']} geschlossen")
+          print(f"Ellwangen · {s['ellwangen_preise']} mit Preis · {s['ellwangen_parkscheibe']} mit Parkscheibe · "
+                f"{s['ellwangen_gesperrt']} gesperrt")
           print(f"Weitere Betreiber in BW · {s['bw_betreiber']} Anlagen · {s['bw_betreiber_preise']} mit Preis")
           print(f"Ettlingen · {s['ettlingen_preise']} Automaten · Rastatt · {s['rastatt_preise']} Automaten mit Preis")
           print(f"Tarifänderungen auf main · {len(s.get('tarif_updates', []))} · "
@@ -98,7 +102,9 @@ jobs:
           print("| Quelle | Status | Datensätze | Letzter Abruf |")
           print("|---|---|---:|---|")
           for name, info in sorted(s["sources"].items()):
-              status = "Tarif geändert" if info.get("abweichung") else info["status"]
+              status = "Prüfen" if info.get("abweichung") else info["status"]
+              if info.get("geschlossen"):
+                  status += " · geschlossen"
               print(f"| {name} | {status} | {info['count']} | {info.get('fetched', info.get('last_good', '–'))} |")
           PY
           tar -czf parking.tar.gz -C out .

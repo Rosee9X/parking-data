@@ -13,8 +13,8 @@ import pyproj
 import shapely
 from shapely.geometry import shape
 
-from . import bw_sites, cities, districts, heidelberg, holidays, huefner, konstanz, mapping, mobidata, municipal
-from . import pack, pbw, prices, tariffs, ulm
+from . import apcoa, bw_sites, cities, districts, ellwangen, heidelberg, holidays, huefner, konstanz
+from . import mapping, mobidata, municipal, pack, pbw, prices, regional, tariffs, ulm
 from .build_tiles import doubtful_free, osm_records
 from .common import classify, conflict, parse_stamp, stamp, tile_keys
 from .sources import Sources, check_count, fetch, parkapi
@@ -204,6 +204,8 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
     extras, zones = _cities(sources, stats, old, get)
     municipal.collect(sources, get, extras, stats)
     mb, spots = parkapi(sources, get, stats)
+    apcoa.collect(sources, get, mb, data, stats)
+    ellwangen.collect(sources, get, mb, osm, stats)
     huefner.collect(sources, get, mb, data, stats, osm=osm)
     municipal.station(sources, get, mb, stats)
     konstanz.collect(sources, get, osm + mb, stats)
@@ -211,6 +213,7 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
     extras.extend(heidelberg.collect(sources, get, mb, stats))
     extras.extend(ulm.collect(sources, get, osm + mb, stats))
     extras.extend(bw_sites.collect(sources, get, osm + mb, stats))
+    extras.extend(regional.collect(sources, get, osm + mb, stats))
     rules = mapping.operator_rules(sources, get, data)
     stats["sources"] = sources.status
     stats["retry"] = sources.retry()
@@ -219,7 +222,7 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
     print(f"Generation {generation} mit {stats['records']} + {stats['u_records']} Widget-Zeilen")
     for name in stats["warnings"]:
         info = sources.status[name]
-        reason = "Preisblatt geändert" if info.get("abweichung") else info.get("error", info["status"])
+        reason = info.get("error") or ("Preisblatt geändert" if info.get("abweichung") else info["status"])
         print(f"::warning::{name} ({info['status']}): {reason}")
     if stats["heidelberg_konflikte"]:
         print(f"::warning::Heidelberg: {stats['heidelberg_konflikte']} widersprüchliche Preistabellen gesperrt")

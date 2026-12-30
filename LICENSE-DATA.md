@@ -32,6 +32,16 @@ Die [ParkAPI-Quellenliste](https://api.mobidata-bw.de/park-api/api/public/v3/sou
 
 ## Betreiber und Satzungen
 
+**APCOA**. Die Kurzparkbedingungen stammen aus dem [APCOA-Standortverzeichnis](https://www.apcoa.de/einmal-parken/standorte/). Der Import verknüpft die Angaben mit der Standort-ID der ParkAPI. Die Detaildaten nennen die zugehörige Betreiberseite und den Prüfzeitpunkt. Für die ParkAPI-Daten gilt der jeweilige Lizenzvermerk in der Quellenliste.
+
+**Rottweil**. Die Stadt veröffentlicht [Standorte und Gebühren](https://www.rottweil.de/de/Kultur-Tourismus/Gaesteservice/Anreise-Parken/Parkmoeglichkeiten) und die [Regeln am Nägelesgraben](https://www.rottweil.de/de/Stadt-Buerger/Aktuelles/Stadtnachrichten/Stadtnachricht?id=7208&item=article&view=publish). Am Bahnhof wird die Lage mit dem ParkAPI-Datensatz und der zugehörigen OSM-Fläche abgeglichen.
+
+**Ellwangen (Jagst)**. Die [Stadt Ellwangen](https://www.ellwangen.de/buerger/rathaus-service/parken) veröffentlicht die Öffnungszeiten, Tarife und Nutzungsbedingungen. Der Import ordnet die bestätigten Angaben dem jeweiligen ParkAPI-Standort zu und erfasst die Zeitfenster für Höchstdauer und Parkscheibe.
+
+**Waldshut-Tiengen**. Die [Parkhausgesellschaft Waldshut-Tiengen](https://www.parken-waldshut-tiengen.de/) und die [Stadt](https://www.waldshut-tiengen.de/leben/verkehr/parken/stellplaetze) liefern die Kurzparkgebühren. Der Lagepunkt des Viehmarktplatzes stammt aus der [Ortsbeschreibung der Schwarzwald Tourismus GmbH](https://www.schwarzwald-tourismus.info/attraktionen/viehmarktplatz-waldshut-35a151b05b). Die Koordinaten wurden auf fünf Nachkommastellen gerundet.
+
+**Künzelsau**. Die [Stadt Künzelsau](https://www.kuenzelsau.de/freizeit%2Bund%2Bkultur/gastgeber/parken%2Bin%2Bder%2Bstadt) liefert den Standort. Die [Hohenlohe Touristikgemeinschaft](https://www.hohenlohe.de/attraktion/parkhaus-roesleinsberg-db7d462167) nennt die Gebühren für PayByPhone. Die [Stadtinformation zum digitalen Parken](https://www.kuenzelsau.de/rathaus%2Bund%2Bbuergertheke/pressemitteilungen/smartparkin%2B_03_12_2026_) dient zum Abgleich der Bezahlverfahren.
+
 **PBW**. Parkraumgesellschaft Baden-Württemberg mbH, [Parkplatzverzeichnis](https://www.pbw.de/parken). Die öffentlich genannten Kurzparkangebote werden über die Anlagennummer mit der ParkAPI verknüpft. Übernommen werden Standort, Öffnungszeiten, Einschränkungen und die jeweiligen Gebühren. Die Detaildaten verweisen auf das einzelne Angebot.
 
 Weitere Betreiberangaben stammen von [Park Service Hüfner](https://www.ps-huefner.de/parken.php), der [Stadt Konstanz](https://www.konstanz.de/leben+in+konstanz/mobilitaet/parkleitsystem) und den [Stadtwerken Konstanz](https://www.stadtwerke-konstanz.de/parken-laden/parken/). Für die Automaten in Ettlingen und Rastatt gelten die in `scripts/municipal.py` verlinkten Dokumente. Die Detaildaten enthalten den jeweiligen Beleg und den Zeitpunkt des Abgleichs.
