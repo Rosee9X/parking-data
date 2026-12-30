@@ -1,6 +1,7 @@
 """Kleine, strenge Teilmenge deutscher Zeitangaben und von opening_hours."""
 import re
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 
 from .tariffs import BERLIN, clock, duration
 
@@ -69,6 +70,44 @@ def de_hours(text):
     if not rules or text[cursor:].strip(" ,;"):
         return None
     return "; ".join(rules) + ("; PH off" if ph_off else "")
+
+
+def _week_intervals(spec):
+    """Eindeutige, tageweise OSM-Zeitfenster als Minuten ab Montag 00:00."""
+    intervals = []
+    for part in spec.split(";"):
+        selector, _, times = part.strip().partition(" ")
+        if not times and selector[:1].isdigit():
+            selector, times = "Mo-Su", selector
+        days = _days(selector, OSM)
+        for span in (times or "00:00-24:00").split(","):
+            if not re.fullmatch(r"\d\d:\d\d-\d\d:\d\d", span):
+                raise ValueError("Unbekanntes Wochenfenster")
+            start, end = span.split("-")
+            left = clock(start)
+            right = clock(end) if end != "24:00" else None
+            a = left.hour * 60 + left.minute
+            b = right.hour * 60 + right.minute if right else 1440
+            if b <= a:
+                raise ValueError("Leeres oder mehrdeutiges Wochenfenster")
+            for day in days:
+                intervals.append((day * 1440 + a, day * 1440 + b))
+    return intervals
+
+
+@lru_cache(maxsize=256)
+def complementary_hours(paid, free):
+    """Die beiden Zeitpläne müssen zusammen genau eine Woche ergeben, ohne Lücken oder Überschneidungen."""
+    try:
+        spans = sorted(_week_intervals(paid) + _week_intervals(free))
+    except ValueError:
+        return False
+    end = 0
+    for begin, next_end in spans:
+        if begin != end:
+            return False
+        end = next_end
+    return end == 7 * 1440
 
 
 def _easter(year):

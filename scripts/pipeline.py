@@ -14,9 +14,9 @@ import shapely
 from shapely.geometry import shape
 
 from . import apcoa, bw_sites, cities, districts, ellwangen, heidelberg, holidays, huefner, konstanz
-from . import mapping, mobidata, municipal, pack, pbw, prices, regional, tariffs, ulm
-from .build_tiles import doubtful_free, osm_records
-from .common import classify, conflict, parse_stamp, stamp, tile_keys
+from . import mapping, mobidata, municipal, pack, pbw, prices, regional, stuttgart, tariffs, ulm
+from .build_tiles import _disabled_only, doubtful_free, osm_records
+from .common import classify, conflict, day_charge, parse_stamp, stamp, tile_keys
 from .sources import Sources, check_count, fetch, parkapi
 
 OSM_URL = "https://download.geofabrik.de/europe/germany-latest.osm.pbf"
@@ -68,10 +68,16 @@ def _holidays(sources, previous, get):
 
 def _cities(sources, stats, previous, get):
     rows, zones = [], []
+    stats["hamburg_archiv"] = stats["koeln_preise_offen"] = 0
     for name, (parser, url, key) in CITY_SOURCES.items():
         initial = cities.hamburg_start if name == "hamburg" else None
-        data = sources.store(name, lambda: parser(get, stamp(sources.clock())), url,
-                             baseline=previous.get(key, 0), initial=initial)
+        def load():
+            rows = parser(get, stamp(sources.clock()))
+            if name == "koeln" and rows and rows[0]["ts"] < sources.previous.get(name, {}).get("quellstand", ""):
+                raise ValueError("Köln: ältere Automatenliste als bisher")
+            return rows
+
+        data = sources.store(name, load, url, baseline=previous.get(key, 0), initial=initial)
         info = sources.status[name]
         if "fetched" in info:
             stats[name + "_stand"] = info["fetched"][:10]
@@ -87,13 +93,28 @@ def _cities(sources, stats, previous, get):
             stats[name] = len(data)
         if name == "hamburg" and data:
             info["quellstand"] = data[0]["ts"]
-        if name == "hamburg" and not data:
+        if name == "berlin" and data:
+            holidays_mitte = sources.store("berlin_mitte", lambda: cities.berlin_mitte(get, stamp(sources.clock())),
+                                           cities.BE_MITTE)
+            if holidays_mitte and sources.status["berlin_mitte"]["status"] == "ok":
+                for zone in data:
+                    if zone["daten"].get("bezirk") == "Mitte":
+                        zone["feiertagsquelle"] = holidays_mitte[0]["quelle"]
+        if name == "koeln" and data:
+            info["quellstand"] = data[0]["ts"]
+            if data[0].get("preisquelle"):
+                info["link"] = data[0]["preisquelle"]
+            stats["koeln_preise_offen"] = cities.koeln_prices(data, sources.date)
+            if stats["koeln_preise_offen"]:
+                info.update(abweichung=True, error="Köln: Tarife werden je Automat umgestellt")
+        if name == "hamburg" and info["status"] != "ok":
             archive = sources.store("hamburg_archiv", lambda: cities.hamburg_archive(get, stamp(sources.now)),
                                     cities.HH_CATALOG, baseline=120, metadata={"rolle": "Standorte ohne Preis"})
             if archive:
                 sources.status["hamburg_archiv"].update(url=archive[0]["archiv"], quellstand=archive[0]["ts"])
-            stats["hamburg_archiv"] = len(archive)
-            rows.extend(archive)
+            stats["hamburg_archiv"] = len(archive) if not data else 0
+            if not data:
+                rows.extend(archive)
     stats["koeln_osm_priced"] = 0
     return rows, zones
 
@@ -110,8 +131,11 @@ def _stats(records, stats):
     stats["historische_standorte"] = sum(info.get("archiv_count", 0) for info in stats.get("sources", {}).values())
     stats["hamburg_priced"] = sum(bool(r.get("c") or r.get("t")) for r in records if r["src"] == "hamburg")
     stats.setdefault("berlin_zone_sides", 0)
+    stats.setdefault("berlin_zone_flaechen", 0)
     stats["koeln_freitickets"] = sum("freiticket" in row for row in records if row["src"] == "koeln")
     stats["koeln_tagestickets"] = sum("tagesticket" in row for row in records if row["src"] == "koeln")
+    stats["koeln_preise"] = sum(bool(row.get("c") or row.get("t")) for row in records if row["src"] == "koeln")
+    stats["tagestarife"] = sum(row.get("c", "").endswith(" EUR/day") and not row.get("nur_details") for row in records)
 
 
 def _bw_stats(records, outline, areas=()):
@@ -153,11 +177,16 @@ def _assemble(records, stats, grid, zones, spots, data, rules, now, out, *, bw=N
     mapping.apply(records, data, rules, now, stats)
     # Auch ein wiederverwendeter Quellstand aus der Zeit vor der strengeren Prüfung muss sicher sein.
     for row in records:
+        if row["src"] == "osm" and _disabled_only(row.get("tags", {})):
+            row.update(nur_details=True, q=1)
+            conflict(row, "Stellplätze ausschließlich für Menschen mit Behinderung")
         if row.get("q") and ("c" in row or "t" in row):
             row.pop("c", None)
             row.pop("t", None)
             row.pop("profil", None)
             classify(row)
+        if row.get("t") and not row.get("c"):
+            day_charge(row)
         _check_price(row)
     doubtful_free(records, stats)
     if "build_info" in stats:
@@ -210,6 +239,7 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
     extras, zones = _cities(sources, stats, old, get)
     municipal.collect(sources, get, extras, stats)
     mb, spots = parkapi(sources, get, stats)
+    stuttgart.collect(sources, get, osm, stats)
     apcoa.collect(sources, get, mb, data, stats)
     ellwangen.collect(sources, get, mb, osm, stats)
     huefner.collect(sources, get, mb, data, stats, osm=osm)

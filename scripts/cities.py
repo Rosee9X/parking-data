@@ -4,7 +4,7 @@ import io
 import json
 import re
 import zipfile
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -13,8 +13,10 @@ from shapely import LineString, STRtree
 from shapely.geometry import shape
 from shapely.ops import transform
 
-from .common import cents, charge, classify, parse_stamp, point
-from .hours import de_hours
+from .common import STREET, cents, charge, classify, parse_stamp, point
+from .hours import complementary_hours, de_hours
+from .operators import visible
+from .sources import ChangedTariff
 from .tariffs import tariff_text
 
 HH_URL = ("https://geodienste.hamburg.de/wfs_parkhaeuser?service=WFS&version=1.1.0&request=GetFeature"
@@ -25,7 +27,12 @@ HH_CATALOG = "https://suche.transparenz.hamburg.de/dataset/parkhaeuser-hamburg17
 HH_ARCHIVE = "https://archiv.transparenz.hamburg.de/hmbtgarchive/HMDK/parkhaeuser_json_255591_snap_7.zip"
 BE_URL = ("https://gdi.berlin.de/services/wfs/parkraumbewirtschaftung?service=WFS&version=2.0.0&request=GetFeature"
           "&typeNames=parkraumbewirtschaftung:parkzonen&outputFormat=application/json&srsName=EPSG:4326")
-KOELN = "https://offenedaten-koeln.de/dataset/parkscheinautomaten-koeln"
+BE_MITTE = ("https://www.berlin.de/ba-mitte/politik-und-verwaltung/aemter/amt-fuer-buergerdienste/"
+            "buergeraemter/artikel.244758.php")
+KOELN = "https://www.offenedaten-koeln.de/dataset/parkscheinautomaten-koeln"
+KOELN_GOV = "https://data.gov.de/suche/daten/parkscheinautomaten-in-koeln"
+KOELN_ORDER = "https://www.stadt-koeln.de/mediaasset/content/bekanntmachungen/2026/2026.12.18_0257-01_parkgebuehrenordnung.pdf"
+KOELN_CHANGE = date(2026, 12, 19)
 BIELEFELD = ("https://bielefeld01.de/md/WFS/parkplaetze/01?OUTPUTFORMAT=text%2Fcsv&REQUEST=GetFeature"
              "&SERVICE=WFS&SRSNAME=EPSG%3A4326&TYPENAME=parkplaetze_p&VERSION=1.1.0")
 KA_URL = ("https://mobil.trk.de/geoserver/TBA/ows?service=WFS&version=1.0.0&request=GetFeature"
@@ -213,12 +220,27 @@ def berlin(fetch, now):
                "geometrie": f["geometry"], "daten": p}
         fee = re.fullmatch(r"([\d.,]+)\s*(?:Euro|EUR|€)", p["gebuehr"].strip(), re.I)
         times = re.sub(r"(?<=\w\w)(?:,| /)\s+(?=\d)", " ", p["zeiten"])
+        # Bei einer exakt verdoppelten Angabe steht dasselbe Zeitfenster zweimal im WFS.
+        half = len(times) // 2
+        if times[:half] == times[half:]:
+            times = times[:half]
         spec = de_hours(times)
         if fee and spec:
             row.update(c=charge(cents(fee[1]), 60), fc=f"yes @ ({spec})")
         # Hinweise auf Teilgebiete haben keine eigene Geometrie und bleiben am Zonendatensatz.
         zones.append(row)
     return zones
+
+
+def berlin_mitte(fetch, now):
+    """Der Bezirk bestätigt die Feiertagsregel und die Ausnahme für Zone 29 getrennt vom WFS."""
+    text = visible(fetch(BE_MITTE))
+    if ("gesetzliche Feiertage, die auf einen Werktag fallen" not in text
+            or "wie Sonntage zu behandeln sind" not in text
+            or "keine Pflicht zur Entrichtung von Parkgebühren" not in text
+            or "Eine Ausnahme bildet die Parkzone 29" not in text or "365 (366) Tagen" not in text):
+        raise ChangedTariff("Berlin-Mitte: Feiertagsregel geändert")
+    return [{"id": "berlin_mitte:feiertage", "ts": now, "quelle": BE_MITTE}]
 
 
 def _csv(raw, fields, delimiter=","):
@@ -233,17 +255,24 @@ def _csv(raw, fields, delimiter=","):
 
 def koeln_file(page):
     """Neueste eindeutig datierte Ressource der Stadt. Keine externen Downloadziele."""
-    urls = set(re.findall(r'https://offenedaten-koeln\.de/sites/default/files/uploaded_resources/'
-                          r'parkscheinautomat_(\d{4}-\d{2})\.csv(?=["\'])', page))
+    urls = re.findall(r'''href=["']((?:https://(?:www\.)?offenedaten-koeln\.de)?/sites/default/files/uploaded_resources/'''
+                      r'''parkscheinautomat_(\d{4}-\d{2})\.csv)["']''', page, re.I)
     if not urls:
         raise ValueError("Köln: keine datierte CSV")
-    latest = max(urls)
+    url, latest = max(urls, key=lambda match: (match[1], match[0].startswith("https://www.")))
     datetime.strptime(latest, "%Y-%m")
-    return f"https://offenedaten-koeln.de/sites/default/files/uploaded_resources/parkscheinautomat_{latest}.csv", latest
+    if url.startswith("/"):
+        url = "https://www.offenedaten-koeln.de" + url
+    return url, latest
 
 
 def koeln(fetch, now):
-    url, month = koeln_file(fetch(KOELN).decode("utf-8"))
+    try:
+        url, month = koeln_file(fetch(KOELN).decode("utf-8"))
+    except (OSError, ValueError):
+        url, month = koeln_file(fetch(KOELN_GOV).decode("utf-8"))
+    if month > now[:7]:
+        raise ValueError("Köln: Automatenliste aus der Zukunft")
     fields = {"psa_nr", "aufstellort", "abschnitt_von", "abschnitt_bis", "stellplaetze", "15min_frei",
               "hoehstparkdauer", "tagesgebuehr", "gebuehr", "zeiteinheit", "gebuehrenzeiten",
               "epsg_25832_x", "epsg_25832_y"}
@@ -275,6 +304,23 @@ def koeln(fetch, now):
         classify(row)
         rows.append(row)
     return rows
+
+
+def koeln_prices(rows, today):
+    """Die Tarifumstellung erfolgt je Automat. Ein älterer Stand belegt weiterhin den Standort."""
+    withheld = 0
+    for row in rows:
+        if today < KOELN_CHANGE or row["ts"] > "2026-12":
+            continue
+        # Ein ausdrücklich ausgewiesener neuer Takt ist bereits in einer Dezemberliste eindeutig.
+        if row["ts"] == "2026-12" and row.get("c") in ("0.50 EUR/6 minutes", "0.25 EUR/6 minutes"):
+            continue
+        for field in ("c", "freiticket", "tagesticket"):
+            row.pop(field, None)
+        row.update(gebuehrenordnung=KOELN_ORDER, hinweis="Köln: aktueller Betrag am Automaten offen")
+        classify(row)
+        withheld += 1
+    return withheld
 
 
 def _ka_table(p):
@@ -372,6 +418,25 @@ def bielefeld(fetch, now):
     return rows
 
 
+def _berlin_fee(row, zone):
+    """Eine negative OSM-Bedingung ist nur mit positivem Grundwert und identischem Wochenplan auswertbar."""
+    ref = row.get("tags", {}).get("zone")
+    number = zone["id"].split(":", 1)[1]
+    if ref and ref not in (number, number.split("-", 1)[0]):
+        return False
+    condition = row.get("fc")
+    if not condition:
+        return row.get("f") == "yes"
+    if condition == zone["fc"]:
+        return True
+    if row.get("f") != "yes":
+        return False
+    free = re.fullmatch(r"no @ \(([^()]+)\)", condition)
+    if not free:
+        return False
+    return complementary_hours(zone["fc"][7:-1], free[1])
+
+
 def apply_zones(records, zones, stats):
     """Nur vollständige, eindeutige geometrische Deckung. Keine Radius- oder Straßennamen-Preise."""
     if not zones:
@@ -379,24 +444,38 @@ def apply_zones(records, zones, stats):
     polygons = [shape(zone["geometrie"]) for zone in zones]
     index = STRtree(polygons)
     for row in records:
-        if "linie" not in row:
+        if "linie" in row:
+            geom = LineString(row["linie"])
+        elif "flaeche" in row and row.get("src") == "osm" and row.get("k") in STREET:
+            geom = shape(row["flaeche"])
+        else:
             continue
-        line = LineString(row["linie"])
-        ids = index.query(line, predicate="intersects")
-        if len(ids) != 1 or not polygons[ids[0]].covers(line):
+        ids = index.query(geom, predicate="intersects")
+        if row.get("f") == "no" and any(zones[i]["src"] == "berlin" for i in ids):
+            # Lokale Ausnahmen sind möglich. Die Stadtzone allein belegt weder einen Preis noch Gratisparken.
+            row["fq"] = 1
+            row["hinweis"] = "OSM-Gratisangabe in einer Berliner Parkgebührenzone"
+            classify(row)
+        if len(ids) != 1 or not polygons[ids[0]].covers(geom):
             continue
         zone = zones[ids[0]]
-        row["zone"] = zone["id"]
         if zone["src"] == "karlsruhe_flaechen":
-            stats["karlsruhe_zone_sides"] += 1
+            if "linie" in row:
+                row["zone"] = zone["id"]
+                stats["karlsruhe_zone_sides"] += 1
             continue
-        if "c" not in zone or row.get("q") or row.get("f") == "no" or row.get("preisstatus") == "Konflikt":
+        row["zone"] = zone["id"]
+        if row.get("q") or row.get("fq") or row.get("preisstatus") == "Konflikt":
             continue
-        if any(k in row for k in ("c", "cc", "t")) or row.get("fc") not in (None, zone["fc"]):
-            continue
-        if row.get("f") != "yes" and not row.get("fc"):
+        if "c" not in zone or any(k in row for k in ("c", "cc", "t")) or not _berlin_fee(row, zone):
             continue
         row.update(c=zone["c"], fc=zone["fc"], preisquelle=zone["id"], preisstand=zone["ts"])
+        if zone.get("feiertagsquelle"):
+            row["feiertagsquelle"] = zone["feiertagsquelle"]
+            if zone["id"] != "berlin:29":
+                row["fc"] = zone["fc"][:-1] + "; PH off)"
         row.pop("f", None)
         classify(row)
         stats["berlin_zone_sides"] += 1
+        if "linie" not in row:
+            stats["berlin_zone_flaechen"] += 1

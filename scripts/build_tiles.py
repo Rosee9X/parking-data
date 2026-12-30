@@ -19,7 +19,7 @@ if __package__ in ("", None):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     __package__ = "scripts"
 
-from .common import PRICE, STREET, cents, charge, classify, conflict, distance, in_box, point, stamp
+from .common import PRICE, STREET, cents, charge, classify, conflict, day_charge, distance, in_box, point, stamp
 
 BAD = {"private", "no", "customers", "delivery", "permit", "residents", "employees", "staff", "students",
        "members", "agricultural", "forestry", "military", "emergency", "disabled", "agricultural;forestry"}
@@ -31,6 +31,7 @@ SHAKY_NAME = re.compile(r"kunden|nur f(ü|ue)r|mitarbeiter|personal|besucher|sch
                         r"rewe|lidl|aldi|edeka|kaufland|netto|penny|norma|real\b|globus|ikea|obi\b|bauhaus|hornbach|"
                         r"toom|dm\b|rossmann|mcdonald|burger king", re.I)
 NOT_CAR_NAME = re.compile(r"^bus\b|busparkplatz|reisebus|\bbusse\b|behinderten|rollstuhl|wohnmobil|lkw|e-auto|elektro|ladestation", re.I)
+DISABLED_ONLY = re.compile(r"(?:(\d+)\s*)?(?:Rolli|Rollstuhl|Behinderten)[ -]?(?:park|stell)pl(?:atz|ätze)\.?", re.I)
 PR_NAME = re.compile(r"\bP\s*\+\s*R\b|park\s*(&|and|\+)\s*ride", re.I)
 KEEP = {"name": "n", "parking": "k", "fee": "f", "fee:conditional": "fc", "charge": "c", "charge:conditional": "cc",
         "opening_hours": "h", "maxstay": "m", "maxstay:conditional": "mc", "addr:street": "s"}
@@ -51,13 +52,25 @@ def access(tags):
     return None
 
 
+def _disabled_only(tags):
+    """Einzelne Behindertenplätze in einer gemischten Anlage sind kein Ausschlussgrund."""
+    count = tags.get("capacity:disabled", "")
+    if not count.isdigit() or int(count) <= 0:
+        return False
+    if tags.get("capacity"):
+        return tags["capacity"] == count
+    text = tags.get("description", "").strip()
+    match = DISABLED_ONLY.fullmatch(text)
+    return bool(match and (not match[1] or int(match[1]) == int(count)))
+
+
 def blocked(tags):
     value = access(tags)
     if value in BAD or tags.get("restriction") in BANNED:
         return True
     if tags.get("parking:condition") in BAD | BANNED:
         return True
-    if tags.get("capacity") and tags.get("capacity") in (tags.get("capacity:disabled"), tags.get("capacity:charging")):
+    if _disabled_only(tags) or (tags.get("capacity") and tags["capacity"] == tags.get("capacity:charging")):
         return True
     if any(tags.get(k) in ("designated", "only") for k in ("bus", "coach", "access:disabled")):
         return True
@@ -114,7 +127,7 @@ def _price_text(text):
         return None
     result = []
     for part in parts:
-        match = re.fullmatch(r"(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:EUR|€)\s*/\s*"
+        match = re.fullmatch(r"(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:EUR|€)\s*(?:/|pro)\s*"
                              r"(day|Tag|week|month|hour|(\d{1,2})\s*h(?:ours?)?|(\d{1,3})\s*minutes?)",
                              part.strip(), re.I)
         if not match or not 0 < cents(match[1]) <= 100_000:
@@ -164,6 +177,7 @@ def _price(row, tags):
             return
     if price := _price_text(row.pop("c")):
         row["t"] = price
+        day_charge(row)
         return
     row["hinweis"] = "Preisangabe nur im OSM-Original"
 
@@ -223,7 +237,9 @@ def lots(path, records, stats, fetched, mapped_areas):
             stats["osm_outside"] += 1
             continue
         row = _record(fid, pos, tags, fetched)
-        if fid in mapped_areas:
+        # Nur die für Zonenprüfungen benötigten Geometrien in den OSM-Ersatzbestand aufnehmen.
+        berlin_street = row.get("k") in STREET and 52.2 < pos.y < 52.8 and 13.0 < pos.x < 13.9
+        if fid in mapped_areas or berlin_street:
             row["flaeche"] = feature["geometry"]
         if not any(k in tags for k in ("fee", "charge", "fee:conditional", "charge:conditional")) and row.get("k") not in GARAGE:
             row["layer"] = "u"

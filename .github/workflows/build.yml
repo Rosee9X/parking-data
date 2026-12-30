@@ -74,6 +74,12 @@ jobs:
           s = json.load(open("out/stats.json"))
           print(f"**{s['built']}** · {s['records']} + {s['u_records']} Widget-Zeilen")
           print(f"OSM · {s['sources']['osm']['status']} · Auszug {s['osm_stats'].get('osm_stand', '–')}")
+          print(f"Berlin · {s['berlin_zone_sides']} Straßeneinträge mit Zonenpreis, davon {s['berlin_zone_flaechen']} Flächen · "
+                f"Stuttgart-City · {s['stuttgart_city_preise']} mit Preis")
+          print(f"Köln · {s['koeln_meters']} Automaten · {s['koeln_preise']} mit Preis · "
+                f"Listenstand {s['sources']['koeln'].get('quellstand', '–')}")
+          print(f"Hamburg · {s['hamburg_garages']} Anlagen · {s['hamburg_archiv']} Archivstandorte aktiv")
+          print(f"Einzelne Tagespreise in c · {s['tagestarife']}")
           print(f"Größte Kachel {s['largest_tile_bytes']} Bytes · Zusatzseiten {len(s['overflow'])}")
           print(f"Gesperrte Zuordnungen {s.get('tarif_gesperrt', 0)} · Radiuskonflikte {s.get('radius_gesperrt', 0)}")
           print(f"PBW · {s['pbw']} Angebote · {s['pbw_preise']} bestätigte Tariftexte · {s['pbw_gesperrt']} gesperrt")

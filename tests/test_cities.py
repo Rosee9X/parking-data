@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from scripts import cities, municipal, sources, tariffs
+from scripts import cities, municipal, pipeline, sources, tariffs
 
 NOW = "2026-12-27T13:00:00Z"
 
@@ -78,6 +78,33 @@ class CityTests(unittest.TestCase):
                             for r in rows))
         self.assertIn("hamburg:DE.HH.UP_PARKHAEUSER_10002", {r["id"] for r in rows})
 
+    def test_hamburg_archive_ready_before_expiry_and_only_active_after_day_21(self):
+        row = point("hh:1", {"name": "Parkhaus", "art": "Parkhaus", "preise": "keine Gebühren"}, [9.99, 53.55])
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive:
+            archive.writestr("de_hh_up_parkhaeuser_EPSG_4326.json", collection([dict(row, id=f"hh:{i}") for i in range(120)]))
+
+        def fetch(url):
+            if url == cities.HH_ARCHIVE:
+                return buf.getvalue()
+            raise TimeoutError("offline")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prev, old = Path(tmp), {}
+            for day, expected, status in [(18, 133, "ersatz"), (19, 120, "abgelaufen")]:
+                now = datetime.fromisoformat(f"2027-01-{day}T08:00:00+01:00")
+                out = Path(tmp, str(day))
+                src = sources.Sources(prev, out, now, old)
+                stats = defaultdict(int)
+                rows, _ = pipeline._cities(src, stats, old, fetch)
+                self.assertEqual(src.status["hamburg"]["status"], status)
+                self.assertEqual(src.status["hamburg_archiv"]["count"], 120)
+                self.assertEqual(len([r for r in rows if r["src"].startswith("hamburg")]), expected)
+                self.assertEqual(stats["hamburg_archiv"], 0 if day == 18 else 120)
+                if day == 19:
+                    self.assertTrue(all(r["layer"] == "u" and not {"c", "t", "f"} & r.keys() for r in rows))
+                prev, old = out, {"sources": src.status}
+
     def test_berlin_polygon_holes_dates_and_mixed_prices(self):
         ring = [[13.38, 52.51], [13.41, 52.51], [13.41, 52.53], [13.38, 52.53], [13.38, 52.51]]
         hole = [[13.39, 52.515], [13.4, 52.515], [13.4, 52.52], [13.39, 52.52], [13.39, 52.515]]
@@ -94,6 +121,8 @@ class CityTests(unittest.TestCase):
         self.assertEqual(stats["berlin_zone_sides"], 1)
         self.assertEqual(rows[0]["c"], "3.50 EUR/hour")
         self.assertNotIn("mc", rows[0])
+        self.assertEqual(rows[1]["preisstatus"], "Unbekannt")
+        self.assertNotIn("f", rows[1])
         self.assertEqual(rows[2]["fc"], "no @ (PH)")
         self.assertEqual(rows[3]["c"], "2 EUR/hour")
         self.assertNotIn("c", rows[4])
@@ -103,6 +132,51 @@ class CityTests(unittest.TestCase):
         props["zeiten"] = "Mo-Fr 9-17 Uhr, Sa 9-14 Uhr/ Advents-Sa 9-17 Uhr"
         props["gebuehr"] = "2,00 Euro"
         self.assertNotIn("c", cities.berlin(lambda url: collection([feature]), NOW)[0])
+
+    def test_berlin_exact_complement_and_holidays(self):
+        ring = [[13.38, 52.51], [13.41, 52.51], [13.41, 52.53], [13.38, 52.53], [13.38, 52.51]]
+        props = {"parkzone": "24", "gebuehr": "2,00 Euro", "zeiten": "Mo-Fr 9-20 Uhr, Sa 9-18 Uhr", "bezirk": "Mitte"}
+        feature = {"id": "parkzonen.24", "properties": props, "geometry": {"type": "Polygon", "coordinates": [ring]}}
+        zone = cities.berlin(lambda url: collection([feature]), NOW)[0]
+        zone["feiertagsquelle"] = cities.BE_MITTE
+        free = "no @ (Mo-Fr 00:00-09:00,20:00-24:00; Sa 00:00-09:00,18:00-24:00; Su)"
+        base = {"f": "yes", "k": "street_side", "linie": [[13.391, 52.522], [13.393, 52.522]], "fc": free}
+        rows = [dict(base, **variant) for variant in ({}, {"fc": free.replace("20:00", "20:01")},
+                {"fc": free.replace("20:00", "19:59")}, {"fc": free[:-1] + "; PH)"},
+                {"tags": {"zone": "25"}}, {"q": 1}, {"t": "5 € pro Tag"}, {"cc": "3 EUR/hour @ (PH)"})]
+        stats = defaultdict(int)
+        cities.apply_zones(rows, [zone], stats)
+        self.assertEqual(stats["berlin_zone_sides"], 1)
+        self.assertEqual(rows[0]["fc"], "yes @ (Mo-Fr 09:00-20:00; Sa 09:00-18:00; PH off)")
+        self.assertEqual(rows[0]["c"], "2.00 EUR/hour")
+        self.assertNotIn("f", rows[0])
+        self.assertTrue(all("c" not in row for row in rows[1:]))
+        row = dict(base, fc="no @ (00:00-09:00)")
+        cities.apply_zones([row], [dict(zone, id="berlin:29", fc="yes @ (Mo-Su 09:00-24:00)")], stats)
+        self.assertEqual(row["fc"], "yes @ (Mo-Su 09:00-24:00)")
+        self.assertEqual(row["preisquelle"], "berlin:29")
+        row = dict(base)
+        cities.apply_zones([row], [zone, dict(zone, id="berlin:25")], stats)
+        self.assertNotIn("c", row)
+
+    def test_berlin_uses_complete_parking_area_and_not_its_centre(self):
+        zone = {"id": "berlin:24", "src": "berlin", "ts": NOW, "c": "2.00 EUR/hour", "fc": "yes @ (Mo-Sa 09:00-20:00)",
+                "geometrie": {"type": "Polygon", "coordinates": [[[13.38, 52.51], [13.41, 52.51], [13.41, 52.53],
+                                                                  [13.38, 52.53], [13.38, 52.51]]]}}
+        def polygon(east):
+            return {"type": "Polygon", "coordinates": [[[13.39, 52.52], [east, 52.52], [east, 52.521],
+                                                         [13.39, 52.521], [13.39, 52.52]]]}
+        base = {"src": "osm", "f": "yes", "k": "street_side", "flaeche": polygon(13.4), "a": 52.52, "o": 13.4}
+        rows = [dict(base), dict(base, flaeche=polygon(13.42)), dict(base, k="underground"),
+                dict(base, f="no", flaeche=polygon(13.42)), dict(base, src="parkapi:other")]
+        stats = defaultdict(int)
+        cities.apply_zones(rows, [zone], stats)
+        self.assertEqual(stats["berlin_zone_sides"], 1)
+        self.assertEqual(stats["berlin_zone_flaechen"], 1)
+        self.assertEqual(rows[0]["preisquelle"], "berlin:24")
+        self.assertTrue(all("c" not in row for row in rows[1:]))
+        self.assertEqual(rows[3]["preisstatus"], "Unbekannt")
+        self.assertNotIn("f", rows[3])
 
     def test_wfs_truncation_and_bad_crs(self):
         data = {"type": "FeatureCollection", "features": [{"id": "z"}], "numberMatched": 2, "numberReturned": 1}
@@ -130,6 +204,14 @@ class CityTests(unittest.TestCase):
         self.assertEqual(quote(15, ticket="freiticket"), 0)
         self.assertEqual(quote(16), 100)
         self.assertIsNone(quote(241))
+        self.assertEqual(cities.koeln_prices(meters, datetime(2026, 12, 18).date()), 0)
+        self.assertEqual(cities.koeln_prices(meters, datetime(2026, 12, 19).date()), 2)
+        self.assertTrue(all(not {"c", "freiticket", "tagesticket"} & r.keys() and r["fc"] for r in meters))
+        self.assertIsNone(quote(15, ticket="freiticket"))
+        self.assertIsNone(quote(16))
+        files[cities.KOELN] = b"Portal ohne Link"
+        files[cities.KOELN_GOV] = f'<a href="{url}">'.encode()
+        self.assertEqual(cities.koeln(files.__getitem__, NOW)[0]["ts"], "2026-11")
         files[url] = (header.replace("gebuehrenzeiten", "new_name") + row).encode()
         with self.assertRaises(ValueError):
             cities.koeln(files.__getitem__, NOW)
@@ -138,8 +220,19 @@ class CityTests(unittest.TestCase):
         base = "https://offenedaten-koeln.de/sites/default/files/uploaded_resources/parkscheinautomat_"
         page = f'<a href="{base}2026-08.csv"><a href="{base}2026-11.csv"><a href="https://invalid.de/parkscheinautomat_2027-01.csv">'
         self.assertEqual(cities.koeln_file(page), (base + "2026-11.csv", "2026-11"))
+        new = base.replace("https://", "https://www.") + "2026-12.csv"
+        self.assertEqual(cities.koeln_file(page + f'<a href="{new}">'), (new, "2026-12"))
+        self.assertEqual(cities.koeln_file(f'<a href="{new.removeprefix("https://www.offenedaten-koeln.de")}">'),
+                         (new, "2026-12"))
         with self.assertRaises(ValueError):
             cities.koeln_file('<a href="https://invalid.de/parkscheinautomat_2027-01.csv">')
+
+    def test_koeln_only_explicit_new_rates_during_conversion(self):
+        rows = [{"ts": "2026-12", "c": price, "fc": "yes @ (Mo-Sa 09:00-23:00)", "freiticket": {"minuten": 15}}
+                for price in ("0.50 EUR/6 minutes", "0.25 EUR/6 minutes", "1.00 EUR/15 minutes")]
+        self.assertEqual(cities.koeln_prices(rows, datetime(2026, 12, 30).date()), 1)
+        self.assertEqual([r.get("c") for r in rows], ["0.50 EUR/6 minutes", "0.25 EUR/6 minutes", None])
+        self.assertNotIn("freiticket", rows[-1])
 
     def test_karlsruhe_consistent_price_table(self):
         p = {"id": 31, "gemeinde": "Karlsruhe", "standort": "Douglasstraße 32", "stand": NOW,

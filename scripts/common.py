@@ -68,6 +68,15 @@ def charge(amount, minutes):
     return f"{amount // 100}.{amount % 100:02d} EUR/{unit}"
 
 
+def day_charge(row):
+    """Ein einzelner ausdrücklich genannter Tagespreis kann zusätzlich als EUR/day ausgegeben werden."""
+    if row.get("q") or row.get("fq") or row.get("f") == "no" or any(k in row for k in ("c", "cc", "fc", "profil")):
+        return
+    match = re.fullmatch(r"(\d{1,4}(?:,\d{1,2})?) € pro Tag", row.get("t", ""))
+    if match and 0 < (amount := cents(match[1])) <= 100_000:
+        row["c"] = f"{amount // 100}.{amount % 100:02d} EUR/day"
+
+
 def conflict(row, reason):
     """Bei einer widersprüchlichen Gebühr keine vermeintlich eindeutige Regel exportieren."""
     for key in PRICE:

@@ -53,6 +53,16 @@ class OsmTests(unittest.TestCase):
         self.assertTrue(all(row["q"] and "f" not in row for row in rows[1:]))
         self.assertEqual(rows[2]["tags"]["motor_vehicle:conditional"], "no @ (Mo)")
 
+    def test_only_disabled_spaces_are_excluded_even_without_total_capacity(self):
+        base = {"amenity": "parking", "parking": "street_side", "fee": "no", "access": "yes", "capacity:disabled": "2"}
+        lots = [feature("n1686337257", dict(base, description="2 Rolliparkplätze")),
+                feature("n2", dict(base, capacity="3", description="2 Rolliparkplätze")),
+                feature("n3", dict(base, description="2 Rolliparkplätze und 1 Normalplatz")),
+                feature("n4", dict(base, capacity="2"))]
+        rows, stats = osm(lots)
+        self.assertEqual([row["id"] for row in rows], ["osm:node/2", "osm:node/3"])
+        self.assertEqual(stats["osm_excluded"], 2)
+
     def test_fee_and_charge_conditions_are_never_dropped(self):
         tags = {"amenity": "parking", "parking": "surface"}
         variants = [{"fee:conditional": "yes @ (Mo-Sa 09:00-20:00)"}, {"charge:conditional": "2 EUR/hour @ (PH)"},
@@ -79,6 +89,16 @@ class OsmTests(unittest.TestCase):
         self.assertEqual(rows[0]["ts"], polygon["properties"]["@timestamp"])
         self.assertFalse(9.02 < rows[0]["o"] < 9.08 and 48.02 < rows[0]["a"] < 48.08)
         self.assertEqual(tile_key(rows[1]["a"], rows[1]["o"]), "970_181")
+
+    def test_berlin_street_area_keeps_full_geometry_for_zone_check(self):
+        geom = {"type": "Polygon", "coordinates": [[[13.39, 52.52], [13.4, 52.52], [13.4, 52.521],
+                                                     [13.39, 52.521], [13.39, 52.52]]]}
+        base = {"amenity": "parking", "parking": "street_side", "fee": "yes"}
+        lots = [dict(feature("a10", base), geometry=geom), dict(feature("a12", dict(base, parking="surface")), geometry=geom),
+                feature("n7", base)]
+        rows, _ = osm(lots)
+        self.assertEqual(rows[0]["flaeche"], geom)
+        self.assertTrue(all("flaeche" not in row for row in rows[1:]))
 
     def test_street_sides_and_legacy_tags(self):
         line = [[9.21, 48.5], [9.23, 48.5]]
@@ -127,6 +147,17 @@ class OsmTests(unittest.TestCase):
                                                        "12 € pro 24 Stunden"])
         self.assertTrue(all("c" not in r and "t" not in r for r in rows[3:]))
         self.assertEqual(rows[1]["preisquelle"], "https://www.openstreetmap.org/node/1")
+        self.assertTrue(all("c" not in row for row in rows[:3]))
+
+    def test_day_price_only_for_a_single_unconditional_rate(self):
+        base = {"amenity": "parking", "fee": "yes", "charge": "4 € pro Tag"}
+        variants = [{}, {"charge": "4.50 EUR/day"}, {"charge": "4 EUR/24h"}, {"charge": "4 EUR/day;10 EUR/week"},
+                    {"fee:conditional": "no @ (Su)"}, {"charge:conditional": "2 EUR/day @ (Sa)"},
+                    {"fee": "no"}, {"charge": "0 EUR/day"}, {"charge": "max. 4 € pro Tag"}]
+        rows, _ = osm([feature(f"n{i}", {**base, **variant}) for i, variant in enumerate(variants)])
+        self.assertEqual((rows[0]["t"], rows[0]["c"]), ("4 € pro Tag", "4.00 EUR/day"))
+        self.assertEqual((rows[1]["t"], rows[1]["c"]), ("4,50 € pro Tag", "4.50 EUR/day"))
+        self.assertTrue(all("c" not in row for row in rows[2:]))
 
     def test_conflicting_parking_conditions_and_explicit_units(self):
         base = {"amenity": "parking", "parking": "surface"}
@@ -145,6 +176,7 @@ class OsmTests(unittest.TestCase):
         self.assertEqual(rows[1]["preisstatus"], "Konflikt")
         self.assertEqual([r.get("c") for r in rows[4:6]], ["1.00 EUR/hour", "1.50 EUR/15 minutes"])
         self.assertEqual(rows[6]["t"], "2 € pro Tag")
+        self.assertEqual(rows[6]["c"], "2.00 EUR/day")
         self.assertTrue(all("c" not in row and "t" not in row for row in rows[7:]))
         self.assertEqual(rows[8]["tags"]["charge"], items[8]["charge"])
 
