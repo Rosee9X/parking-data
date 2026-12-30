@@ -73,6 +73,7 @@ jobs:
           import json
           s = json.load(open("out/stats.json"))
           print(f"**{s['built']}** · {s['records']} + {s['u_records']} Widget-Zeilen")
+          print(f"OSM · {s['sources']['osm']['status']} · Auszug {s['osm_stats'].get('osm_stand', '–')}")
           print(f"Größte Kachel {s['largest_tile_bytes']} Bytes · Zusatzseiten {len(s['overflow'])}")
           print(f"Gesperrte Zuordnungen {s.get('tarif_gesperrt', 0)} · Radiuskonflikte {s.get('radius_gesperrt', 0)}")
           print(f"PBW · {s['pbw']} Angebote · {s['pbw_preise']} bestätigte Tariftexte · {s['pbw_gesperrt']} gesperrt")

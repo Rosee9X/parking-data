@@ -156,7 +156,8 @@ class Sources:
         self.status = {}
         (self.out / "state").mkdir(parents=True, exist_ok=True)
 
-    def store(self, name, load, url, *, baseline=0, metadata=None, reuse=False, required=False, initial=None):
+    def store(self, name, load, url, *, baseline=0, metadata=None, reuse=False, required=False, initial=None,
+              fallback_on=()):
         old = self.previous.get(name, {})
         info = {"url": url, "checked": stamp(self.clock()), "status": "ok"}
         if metadata:
@@ -172,7 +173,7 @@ class Sources:
             raw, counts = _checked(rows, name, old, baseline)
             info.update(counts, fetched=stamp(self.clock()))
         except SOURCE_ERRORS as error:
-            if required:
+            if required and not isinstance(error, fallback_on):
                 raise
             info.update(status="fehlend", error=str(error)[:220], count=0)
             if isinstance(error, ChangedTariff):

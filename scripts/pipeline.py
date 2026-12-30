@@ -171,6 +171,24 @@ def _assemble(records, stats, grid, zones, spots, data, rules, now, out, *, bw=N
     return generation
 
 
+def _osm(sources, previous, loader, stats):
+    def load():
+        rows, counts = loader()
+        _osm_guard(counts, previous)
+        stats.update(counts)
+        return rows
+
+    # Bei Netzfehlern darf ausschließlich der geprüfte Quellstand mit seiner ursprünglichen Zeit weiterlaufen.
+    rows = sources.store("osm", load, OSM_URL, required=True, fallback_on=(ConnectionError, TimeoutError))
+    if not rows:
+        raise ValueError("Kein gültiger OSM-Auszug verfügbar: " + sources.status["osm"]["status"])
+    if not stats:
+        stats.update(previous["osm_stats"])
+    _osm_guard(stats, previous)
+    stats["osm_stats"] = dict(stats)
+    return rows
+
+
 def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
     """Der Loader liefert einen frisch geprüften OSM-Auszug und seine Kennzahlen."""
     out, prev = Path(out), Path(prev)
@@ -179,19 +197,7 @@ def build(out, prev, osm_loader, *, now, get=fetch, retry=False, clock=None):
     old = json.loads((prev / "stats.json").read_bytes())
     sources = Sources(prev, out, now, old, retry=retry, clock=clock)
     stats = defaultdict(int)
-    if retry and "osm" in sources.previous:
-        osm = sources.store("osm", None, OSM_URL, reuse=True)
-        stats.update(old["osm_stats"])
-    else:
-        def load():
-            rows, counts = osm_loader()
-            _osm_guard(counts, old)
-            stats.update(counts)
-            return rows
-
-        osm = sources.store("osm", load, OSM_URL, required=True)
-    _osm_guard(stats, old)
-    stats["osm_stats"] = dict(stats)
+    osm = _osm(sources, old, osm_loader, stats)
     stats["build_info"] = {"revision": os.getenv("GITHUB_SHA"), "python": platform.python_version(),
                            "pyproj": pyproj.__version__, "shapely": shapely.__version__,
                            "tarife_sha256": pack.digest(tariffs.TARIFFS.read_bytes())}
@@ -241,7 +247,10 @@ def _download_osm():
     """Nur der produktive Workflow ruft den großen Deutschland-Auszug ab."""
     with TemporaryDirectory(prefix="osm-") as directory:
         path = Path(directory)
-        subprocess.run(["bash", str(pack.ROOT / "scripts" / "osm_extract.sh"), directory], check=True)
+        result = subprocess.run(["bash", str(pack.ROOT / "scripts" / "osm_extract.sh"), directory])
+        if result.returncode == 75:
+            raise ConnectionError("Geofabrik: Download nach Wiederholungen fehlgeschlagen")
+        result.check_returncode()
         ts = (path / "timestamp").read_text().strip()
         parse_stamp(ts)
         rows, stats = osm_records(path / "parking.geojsonseq", path / "street.geojsonseq", ts)

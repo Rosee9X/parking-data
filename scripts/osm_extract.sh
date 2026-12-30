@@ -3,9 +3,12 @@ set -euo pipefail
 
 cd "$1"
 url=https://download.geofabrik.de/europe/germany-latest.osm.pbf
-curl --fail --silent --show-error --location --retry 3 --retry-max-time 2400 \
-  --connect-timeout 20 --max-time 1500 "$url" -o germany-latest.osm.pbf
-curl --fail --silent --show-error --location --retry 3 --max-time 45 "$url.md5" -o checksum
+# Nur ein gescheiterter Download darf auf den letzten geprüften Quellstand zurückfallen.
+# Prüfsummen- und Verarbeitungsfehler bleiben harte Fehler.
+curl --fail --silent --show-error --location --retry 3 --retry-all-errors --retry-delay 8 \
+  --retry-max-time 2400 --connect-timeout 20 --max-time 1500 "$url" -o germany-latest.osm.pbf || exit 75
+curl --fail --silent --show-error --location --retry 3 --retry-all-errors --retry-delay 8 \
+  --connect-timeout 20 --max-time 45 "$url.md5" -o checksum || exit 75
 md5sum -c checksum
 osmium --version > osmium-version
 osmium fileinfo -g header.option.osmosis_replication_timestamp germany-latest.osm.pbf > timestamp

@@ -48,6 +48,9 @@ def plan(stats, now, scheduled):
         return "build"
     if not stats.get("sources"):
         return "build"
+    # Ein ausgefallener OSM-Abruf benötigt beim nächsten Lauf wieder das Werkzeug osmium.
+    if "osm" in stats.get("retry", []):
+        return "build"
     if stats.get("retry"):
         return "retry"
     return "skip"

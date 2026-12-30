@@ -1,12 +1,13 @@
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import pack, pipeline, publish
+from scripts import pack, pipeline, publish, sources
 from scripts.common import classify
 
 NOW = datetime(2026, 12, 27, 8, tzinfo=timezone.utc)
@@ -113,6 +114,58 @@ class PackageTests(unittest.TestCase):
             pipeline.build(third, second, lambda: self.fail("OSM wurde erneut geladen"), now=NOW+timedelta(days=1, hours=2),
                            get=get, retry=True)
             self.assertEqual(json.loads((third / "stats.json").read_bytes())["sources"]["hamburg"]["status"], "ok")
+
+    def test_failed_osm_download_retains_verified_snapshot_and_retries(self):
+        counts = {"parking": 1, "kept_lots": 1, "kept_street_sides": 1, "untagged_lots": 1,
+                  "osm_stand": "2026-12-27T06:00:00Z", "osm_md5": "a" * 32}
+        first = sources.Sources(self.root, self.root / "first", NOW, {})
+        original = [record("osm:node/1")]
+        first.store("osm", lambda: original, pipeline.OSM_URL, required=True)
+        old = {**counts, "osm_stats": counts, "sources": first.status}
+
+        def unavailable():
+            raise ConnectionError("Geofabrik nicht erreichbar")
+
+        later = sources.Sources(first.out, self.root / "later", NOW + timedelta(days=1), old)
+        stats = {}
+        self.assertEqual(pipeline._osm(later, old, unavailable, stats), original)
+        self.assertEqual(later.status["osm"]["status"], "ersatz")
+        self.assertEqual(later.status["osm"]["fetched"], first.status["osm"]["fetched"])
+        self.assertEqual(stats["osm_stats"], counts)
+        self.assertEqual(later.retry(), ["osm"])
+        fallback = {**stats, "built": "2026-12-28T08:00:00Z", "sources": later.status, "retry": later.retry()}
+        self.assertEqual(publish.plan(fallback, later.now, True), "build")
+        retry = sources.Sources(later.out, self.root / "retry", later.now, fallback, retry=True)
+        new = [record("osm:node/2")]
+        self.assertEqual(pipeline._osm(retry, fallback, lambda: (new, counts), {}), new)
+        self.assertEqual(retry.status["osm"]["status"], "ok")
+        self.assertFalse(retry.retry())
+        last_day = sources.Sources(later.out, self.root / "last", NOW + timedelta(days=21), fallback)
+        self.assertEqual(pipeline._osm(last_day, fallback, unavailable, {}), original)
+        expired = sources.Sources(last_day.out, self.root / "expired", NOW + timedelta(days=22), fallback)
+        with self.assertRaisesRegex(ValueError, "abgelaufen"):
+            pipeline._osm(expired, fallback, unavailable, {})
+        (later.out / "state/osm.json.gz").write_bytes(b"corrupt")
+        damaged = sources.Sources(later.out, self.root / "damaged", later.now, fallback)
+        with self.assertRaisesRegex(ValueError, "Kein gültiger OSM-Auszug"):
+            pipeline._osm(damaged, fallback, unavailable, {})
+
+    def test_no_osm_fallback_for_corruption_or_count_drop(self):
+        counts = {"parking": 100, "kept_lots": 100, "kept_street_sides": 100, "untagged_lots": 100}
+        rows = [record(f"osm:node/{n}") for n in range(100)]
+        first = sources.Sources(self.root, self.root / "initial", NOW, {})
+        first.store("osm", lambda: rows, pipeline.OSM_URL)
+        old = {**counts, "osm_stats": counts, "sources": first.status}
+        later = sources.Sources(first.out, self.root / "next", NOW + timedelta(days=1), old)
+        with self.assertRaisesRegex(ValueError, "15 %"):
+            pipeline._osm(later, old, lambda: (rows[:84], {**counts, "parking": 84}), {})
+        for code, error in ((75, ConnectionError), (1, subprocess.CalledProcessError)):
+            with patch("scripts.pipeline.subprocess.run", return_value=subprocess.CompletedProcess([], code)):
+                with self.assertRaises(error):
+                    pipeline._download_osm()
+                if code == 1:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        pipeline._osm(later, old, pipeline._download_osm, {})
 
     def test_local_git_lease_history_and_rollback(self):
         # Ausschließlich zwei neue lokale Repositories. Git darf nur das file-Protokoll benutzen.
